@@ -9,13 +9,11 @@ import { waitUntil } from '@vercel/functions';
 import ffmpegStatic from 'ffmpeg-static';
 import { checkPin, readJson, tts, BROWSER_UA } from './_lib/common.js';
 import { renderVideo, wordsFromAlignment, probe } from './_lib/render.js';
+import { musicUrl, MUSIC_NAMES } from './_lib/music.js';
 
 export const config = { maxDuration: 300 };
 
 const ASSETS = path.join(process.cwd(), 'api', '_assets');
-const MUSIC = {
-  animada: 'animada.mp3', pop: 'pop.mp3', suave: 'suave.mp3', lofi: 'lofi.mp3',
-};
 
 async function download(url, file) {
   if (!/^https:\/\//.test(url)) throw new Error('Link de cena inválido');
@@ -51,9 +49,14 @@ async function job(body, progress) {
     const ok = local.filter(Boolean);
     if (!ok.length) throw new Error('Nenhuma cena pôde ser baixada');
 
-    const musicName = opts.music && opts.music !== 'nenhuma' ? (MUSIC[opts.music] ? opts.music : Object.keys(MUSIC)[Math.floor(Math.random() * 4)]) : null;
-    let musicFile = musicName ? path.join(ASSETS, 'music', MUSIC[musicName]) : null;
-    if (musicFile) { try { await fs.access(musicFile); } catch { musicFile = null; } }
+    const musicName = opts.music && opts.music !== 'nenhuma' ? (MUSIC_NAMES.includes(opts.music) ? opts.music : MUSIC_NAMES[Math.floor(Math.random() * MUSIC_NAMES.length)]) : null;
+    let musicFile = null;
+    if (musicName) {
+      try {
+        const mu = await musicUrl(musicName);
+        if (mu) { musicFile = path.join(work, 'music.mp3'); await download(mu, musicFile); }
+      } catch (e) { console.log('música falhou', e.message); musicFile = null; }
+    }
 
     const result = await renderVideo({
       ffmpeg, fontsDir: path.join(ASSETS, 'fonts'), musicFile, workDir: work,
