@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>Thami Studio</title>
+<meta name="theme-color" content="#0f0d14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Thami Studio">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/styles.css?v=1">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">T</span><span>Thami <b>Studio</b></span></div>
+</header>
+
+<main>
+  <!-- PIN -->
+  <section id="v-pin" class="view">
+    <div class="card center">
+      <h1>Oi, Thami! 💗</h1>
+      <p class="muted">Digite seu PIN para entrar. Só precisa fazer isso uma vez neste celular.</p>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="PIN" class="pin">
+      <button id="pin-ok" class="btn primary">Entrar</button>
+      <p id="pin-err" class="err"></p>
+    </div>
+  </section>
+
+  <!-- CRIAR -->
+  <section id="v-create" class="view">
+    <div class="card">
+      <p class="eyebrow">Novo vídeo</p>
+      <h1>Qual achadinho vamos transformar em vídeo?</h1>
+      <div class="seg" id="quality">
+        <button data-v="sd" class="on">Padrão</button>
+        <button data-v="hd">HD</button>
+      </div>
+      <div class="linkrow">
+        <input id="link" type="url" placeholder="Cole o link do produto da Shopee" autocomplete="off">
+        <button id="paste" class="btn ghost small" title="Colar">Colar</button>
+      </div>
+      <p class="hint">Na Shopee: abra o produto › Compartilhar › Copiar link.</p>
+      <button id="fetch" class="btn primary">Buscar produto</button>
+      <p id="fetch-msg" class="muted small"></p>
+    </div>
+
+    <div id="editor" hidden>
+      <div class="card product" id="product"></div>
+
+      <div class="card">
+        <div class="row between"><h2>Cenas</h2><span class="muted small" id="scene-count"></span></div>
+        <div class="tabs" id="scene-tabs">
+          <button data-t="produto" class="on">Do produto</button>
+          <button data-t="minhas">Minhas cenas</button>
+        </div>
+        <div class="grid" id="scenes"></div>
+        <label class="btn ghost upload" id="upload-label" hidden>
+          <input id="upload" type="file" accept="image/*,video/*" multiple hidden>
+          + Adicionar fotos ou vídeos do celular
+        </label>
+        <p class="hint">Toque para escolher a ordem. Os números mostram a sequência no vídeo.</p>
+      </div>
+
+      <div class="card">
+        <div class="row between"><h2>Roteiro</h2><span class="muted small" id="script-len"></span></div>
+        <textarea id="script" rows="7" placeholder="O roteiro aparece aqui. Você pode editar à vontade."></textarea>
+        <div class="row gap">
+          <button id="regen" class="btn ghost small">↻ Outro roteiro</button>
+          <select id="cta" class="small-select">
+            <option value="carrinho">Link no carrinho</option>
+            <option value="bio">Link na bio</option>
+            <option value="comentarios">Link nos comentários</option>
+          </select>
+        </div>
+        <label class="field"><span>Gancho escrito no topo</span>
+          <div class="row gap"><input id="hook" maxlength="40" placeholder="Ex.: ACHEI NA SHOPEE"><label class="switch"><input type="checkbox" id="hook-on" checked><i></i></label></div>
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>Ajustes</h2>
+        <label class="opt"><div><b>Voz</b><small>Sua voz clonada no ElevenLabs</small></div>
+          <select id="voice"><option value="pro">Thamirys profissional</option><option value="clone">Thamirys clone rápido</option></select></label>
+        <label class="opt"><div><b>Ritmo da fala</b></div>
+          <select id="speed"><option value="1">Normal</option><option value="1.07" selected>Animado</option><option value="1.14">Rápido</option></select></label>
+        <label class="opt"><div><b>Música de fundo</b></div>
+          <select id="music"><option value="aleatoria">Aleatória</option><option value="animada">Animada</option><option value="pop">Pop</option><option value="suave">Suave</option><option value="lofi">Lo-fi</option><option value="nenhuma">Sem música</option></select></label>
+        <label class="opt"><div><b>Legendas animadas</b></div><span class="switch"><input type="checkbox" id="captions" checked><i></i></span></label>
+        <label class="opt"><div><b>Transições</b></div><span class="switch"><input type="checkbox" id="transitions" checked><i></i></span></label>
+        <label class="opt"><div><b>Anti-punição</b><small>Cada vídeo sai diferente (ordem, cores, zoom, cortes) para a rede não marcar como repetido</small></div><span class="switch"><input type="checkbox" id="anti" checked><i></i></span></label>
+      </div>
+
+      <div class="card" id="progress-card" hidden>
+        <p id="progress-msg">Começando…</p>
+        <div class="bar"><i id="progress-bar"></i></div>
+        <p class="hint">Pode deixar o app aberto. Se a tela apagar, o vídeo continua sendo feito e aparece em Meus vídeos.</p>
+      </div>
+
+      <div class="card" id="result" hidden></div>
+    </div>
+    <div class="spacer"></div>
+  </section>
+
+  <!-- MEUS VÍDEOS -->
+  <section id="v-videos" class="view">
+    <div class="row between pad"><h1>Meus vídeos</h1><button class="btn primary small" data-go="create">+ Criar novo</button></div>
+    <div id="videos"></div>
+    <div class="spacer"></div>
+  </section>
+</main>
+
+<div id="gen-bar" class="genbar" hidden><button id="generate" class="btn primary big">Gerar vídeo</button></div>
+
+<nav class="tabbar">
+  <button data-go="create" class="on"><span>＋</span>Criar</button>
+  <button data-go="videos"><span>▦</span>Meus vídeos</button>
+</nav>
+
+<div id="toast" class="toast"></div>
+<script type="module" src="/app.js?v=1"></script>
+</body>
+</html>

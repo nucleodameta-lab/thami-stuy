@@ -1,0 +1,10 @@
+{
+  "functions": {
+    "api/render.js": { "maxDuration": 300, "memory": 2048, "includeFiles": "{api/_assets/**,node_modules/ffmpeg-static/ffmpeg}" },
+    "api/product.js": { "maxDuration": 30 },
+    "api/script.js": { "maxDuration": 60 }
+  },
+  "headers": [
+    { "source": "/sw.js", "headers": [{ "key": "cache-control", "value": "no-cache" }] }
+  ]
+}

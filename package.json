@@ -1,0 +1,11 @@
+{
+  "name": "thami-studio",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "dependencies": {
+    "@vercel/blob": "^2.0.0",
+    "@vercel/functions": "^4.0.3",
+    "ffmpeg-static": "^5.2.0"
+  }
+}
