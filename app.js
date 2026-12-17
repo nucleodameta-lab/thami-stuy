@@ -49,7 +49,7 @@ $('#pin-ok').addEventListener('click', async () => {
   try {
     await api('/api/videos');
     localStorage.setItem('pin', state.pin);
-    show('create');
+    show('create'); paintTipo();
   } catch (e) { $('#pin-err').textContent = 'PIN incorreto, tente de novo.'; }
 });
 $('#pin').addEventListener('keydown', (e) => e.key === 'Enter' && $('#pin-ok').click());
@@ -101,6 +101,7 @@ function renderEditor() {
     <div class="chips">${p.discount ? `<span class="chip">-${p.discount}%</span>` : ''}${p.sales ? `<span class="chip">${p.sales.toLocaleString('pt-BR')} vendidos</span>` : ''}${p.rating ? `<span class="chip">★ ${p.rating.toFixed(1)}</span>` : ''}${p.commissionRate ? `<span class="chip">comissão ${(Number(p.commissionRate) * 100).toFixed(0)}%</span>` : ''}</div></div>`;
   renderScenes();
   updateLen();
+  if (ugc.tipo === 'ugc' && ugc.perfil) paintUgc();
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -154,8 +155,8 @@ async function writeScript(prev = '') {
   const btn = $('#regen'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Escrevendo…';
   try {
     const recentes = JSON.parse(localStorage.getItem('hookTipos') || '[]');
-    const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, ctaTexto: $('#cta-text').value.trim(), recentes, anterior: prev }) });
-    $('#script').value = r.script; $('#hook').value = r.hook; state.caption = r.caption; state.whatsapp = r.whatsapp || ''; state.placas = r.placas || []; state.ctaEscrita = r.ctaEscrita || '';
+    const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, ctaTexto: $('#cta-text').value.trim(), recentes, anterior: prev, modo: ugc.tipo === 'ugc' ? 'ugc' : '' }) });
+    $('#script').value = ugc.tipo === 'ugc' && r.falas?.length ? r.falas.join('\n') : r.script; $('#hook').value = r.hook; state.caption = r.caption; state.whatsapp = r.whatsapp || ''; state.placas = r.placas || []; state.ctaEscrita = r.ctaEscrita || '';
     if (r.hookTipo) localStorage.setItem('hookTipos', JSON.stringify([...recentes, r.hookTipo].slice(-6)));
     updateLen(); save();
   } catch (e) { toast(e.message, 4000); }
@@ -179,6 +180,7 @@ $('#hook').addEventListener('input', save);
 // ---------- Gerar ----------
 $('#generate').addEventListener('click', async () => {
   if (state.busy) return;
+  if (ugc.tipo === 'ugc') return ugcGenerate();
   const scenes = state.selected.map((u) => state.scenes.find((s) => s.url === u)).filter(Boolean);
   if (!scenes.length) return toast('Escolha pelo menos uma cena');
   const script = $('#script').value.trim();
@@ -324,6 +326,218 @@ async function loadVideos() {
   } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
 }
 
+
+// ---------- UGC com avatar ----------
+const SLOTS = [['frente', 'Frente'], ['direito', 'Lado dir.'], ['esquerdo', 'Lado esq.'], ['perfil', 'Perfil'], ['corpo', 'Corpo todo']];
+const ugc = {
+  tipo: localStorage.getItem('tipo') || 'cenas',
+  pessoa: localStorage.getItem('pessoa') || 'eu',
+  avatar: localStorage.getItem('avatar') || '',
+  produtoFoto: localStorage.getItem('produtoFoto') || '',
+  modelo: localStorage.getItem('ugcModelo') || 'pov',
+  perfil: null, modelos: [],
+  job: JSON.parse(localStorage.getItem('ugcJob') || 'null'),
+};
+const saveJob = () => localStorage.setItem('ugcJob', JSON.stringify(ugc.job));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function uploadImage(f) {
+  const ext = (f.name.split('.').pop() || 'jpg').toLowerCase();
+  const dest = await api('/api/upload', { method: 'POST', body: JSON.stringify({ ext }) });
+  const up = await fetch(dest.signedUrl, { method: 'PUT', headers: { 'content-type': f.type || 'image/jpeg', 'x-upsert': 'true' }, body: f });
+  if (!up.ok) throw new Error('envio falhou (' + up.status + ')');
+  return dest.url;
+}
+async function savePerfil(patch) {
+  ugc.perfil = await api('/api/perfil', { method: 'POST', body: JSON.stringify({ ...ugc.perfil, ...patch }) });
+}
+function paintTipo() {
+  $$('#tipo button').forEach((b) => b.classList.toggle('on', b.dataset.v === ugc.tipo));
+  const u = ugc.tipo === 'ugc';
+  $('#ugc-box').hidden = !u; $('#cenas-card').hidden = u; $('#hook-field').hidden = u; $('#ugc-script-hint').hidden = !u;
+  $$('.cenas-only').forEach((e) => { e.hidden = u; });
+  $('#tipo-hint').textContent = u ? 'Você (ou um avatar) segurando o produto e falando na câmera, com a sua voz. Usa créditos do FlowBooster (~24 por cena de 8 s).' : 'Fotos e vídeos do anúncio com a sua voz narrando.';
+  if (!state.busy) $('#generate').textContent = u ? (ugc.job?.fase === 'clipes' || ugc.job?.fase === 'montar' ? 'Continuar vídeo UGC' : 'Gerar foto inicial') : 'Gerar vídeo';
+  if (u) loadUgc();
+}
+$$('#tipo button').forEach((b) => b.addEventListener('click', () => {
+  const novo = b.dataset.v; if (novo === ugc.tipo) return;
+  ugc.tipo = novo; localStorage.setItem('tipo', novo); paintTipo();
+  if (state.product) writeScript();
+}));
+$$('#pessoa button').forEach((b) => b.addEventListener('click', () => { ugc.pessoa = b.dataset.v; localStorage.setItem('pessoa', ugc.pessoa); paintUgc(); }));
+
+async function loadUgc() {
+  if (!ugc.perfil) {
+    try {
+      const [p, m] = await Promise.all([api('/api/perfil'), api('/api/ugc')]);
+      ugc.perfil = p; ugc.modelos = m.modelos || [];
+    } catch (e) { toast(e.message); ugc.perfil = { fotos: {}, avatares: [], modelos: [] }; }
+  }
+  paintUgc();
+}
+let pickTarget = null;
+function paintUgc() {
+  const P = ugc.perfil || { fotos: {}, avatares: [], modelos: [] };
+  $$('#pessoa button').forEach((b) => b.classList.toggle('on', b.dataset.v === ugc.pessoa));
+  const eu = ugc.pessoa === 'eu';
+  $('#fotos-eu').hidden = !eu; $('#avatares').hidden = eu;
+  $('#fotos-eu').innerHTML = `<div class="slots">${SLOTS.map(([k, l]) => `<div class="slot" data-k="${k}">${P.fotos[k] ? `<img src="${P.fotos[k]}" alt="">` : ''}<span>${l}</span></div>`).join('')}</div>
+    <p class="hint">Fotos nítidas, rosto sem óculos escuros. Quanto mais ângulos, mais parecida você fica. A de frente é obrigatória.</p>`;
+  $('#avatares').innerHTML = `<div class="grid">${P.avatares.map((a) => `<div class="tile ${a.url === ugc.avatar ? 'sel' : ''}" data-av="${esc(a.url)}"><img src="${a.url}" alt=""><span class="n">${a.url === ugc.avatar ? '✓' : ''}</span></div>`).join('')}<div class="tile slot add" data-k="novo-avatar">＋</div></div>
+    <p class="hint">Suba a foto de qualquer avatar (rosto bem visível). Toque para escolher.</p>`;
+  $$('#fotos-eu .slot').forEach((el) => el.addEventListener('click', () => { pickTarget = el.dataset.k; $('#ugc-file').click(); }));
+  $$('#avatares [data-av]').forEach((el) => el.addEventListener('click', () => { ugc.avatar = el.dataset.av; localStorage.setItem('avatar', ugc.avatar); paintUgc(); }));
+  $('#avatares [data-k=novo-avatar]')?.addEventListener('click', () => { pickTarget = 'novo-avatar'; $('#ugc-file').click(); });
+  // fotos do produto
+  const imgs = state.scenes.filter((x) => x.type === 'image');
+  if (!imgs.some((x) => x.url === ugc.produtoFoto)) ugc.produtoFoto = imgs[0]?.url || '';
+  $('#prod-fotos').innerHTML = imgs.map((x) => `<div class="tile ${x.url === ugc.produtoFoto ? 'sel' : ''}" data-pf="${esc(x.url)}"><img src="${x.url}" loading="lazy" alt=""><span class="n">${x.url === ugc.produtoFoto ? '✓' : ''}</span></div>`).join('')
+    + '<div class="tile slot add" data-k="nova-prod">＋</div>';
+  $$('#prod-fotos [data-pf]').forEach((el) => el.addEventListener('click', () => { ugc.produtoFoto = el.dataset.pf; localStorage.setItem('produtoFoto', ugc.produtoFoto); paintUgc(); }));
+  $('#prod-fotos [data-k=nova-prod]').addEventListener('click', () => { pickTarget = 'nova-prod'; $('#ugc-file').click(); });
+  // modelos
+  const opts = ugc.modelos.map((m) => `<option value="${m.id}">${esc(m.nome)}</option>`).join('')
+    + (P.modelos.length ? `<optgroup label="Meus modelos">${P.modelos.map((m) => `<option value="meu:${esc(m.id)}">${esc(m.nome)}</option>`).join('')}</optgroup>` : '');
+  $('#ugc-modelo').innerHTML = opts;
+  $('#ugc-modelo').value = [...$('#ugc-modelo').options].some((o) => o.value === ugc.modelo) ? ugc.modelo : 'pov';
+  paintStart();
+}
+$('#ugc-modelo').addEventListener('change', () => { ugc.modelo = $('#ugc-modelo').value; localStorage.setItem('ugcModelo', ugc.modelo); });
+$('#ugc-file').addEventListener('change', async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  toast('Enviando foto…', 60000);
+  try {
+    const url = await uploadImage(f);
+    if (pickTarget === 'novo-avatar') { await savePerfil({ avatares: [...ugc.perfil.avatares, { url, nome: 'Avatar' }] }); ugc.avatar = url; localStorage.setItem('avatar', url); }
+    else if (pickTarget === 'nova-prod') { state.scenes.push({ type: 'image', url, source: 'minhas' }); ugc.produtoFoto = url; localStorage.setItem('produtoFoto', url); save(); }
+    else await savePerfil({ fotos: { ...ugc.perfil.fotos, [pickTarget]: url } });
+    toast('Foto salva ✓'); paintUgc();
+  } catch (e) { toast('Falhou: ' + e.message, 4000); }
+});
+$('#mm-salvar').addEventListener('click', async () => {
+  const nome = $('#mm-nome').value.trim() || 'Meu modelo', prompt = $('#mm-prompt').value.trim();
+  if (prompt.length < 10) return toast('Cole o prompt primeiro');
+  const id = Date.now().toString(36);
+  try {
+    await savePerfil({ modelos: [...ugc.perfil.modelos, { id, nome, prompt }] });
+    ugc.modelo = 'meu:' + id; localStorage.setItem('ugcModelo', ugc.modelo);
+    $('#mm-nome').value = ''; $('#mm-prompt').value = ''; $('.meu-modelo').open = false;
+    toast('Modelo salvo ✓'); paintUgc();
+  } catch (e) { toast(e.message); }
+});
+function modeloAtual() {
+  if (ugc.modelo.startsWith('meu:')) {
+    const m = ugc.perfil.modelos.find((x) => 'meu:' + x.id === ugc.modelo);
+    return m ? { tipo: 'meu', prompt: m.prompt } : { tipo: 'cenario', id: 'pov' };
+  }
+  return { tipo: 'cenario', id: ugc.modelo };
+}
+function refsAtuais() {
+  const P = ugc.perfil;
+  if (ugc.pessoa === 'eu') return SLOTS.map(([k]) => P.fotos[k]).filter(Boolean);
+  return ugc.avatar ? [ugc.avatar] : [];
+}
+const falasAtuais = () => $('#script').value.split('\n').map((x) => x.trim()).filter(Boolean);
+
+function paintStart(msg) {
+  const box = $('#ugc-start'); const j = ugc.job;
+  if (!j || !(j.imagemUrl || msg)) { box.hidden = true; return; }
+  box.hidden = false;
+  const n = falasAtuais().length || 3;
+  box.innerHTML = `<h2>Foto inicial</h2>${msg ? `<p class="muted">${msg}</p>` : ''}
+    ${j.imagemUrl ? `<img class="start-img" src="${j.imagemUrl}" alt="">` : ''}
+    ${j.imagemUrl && j.fase === 'aprovar' ? `<button class="btn primary" id="ugc-ok">Aprovar e gerar vídeo (~${n * 24} créditos)</button>
+      <button class="btn ghost" id="ugc-outra" style="margin-top:8px">Gerar outra foto</button>` : ''}
+    ${j.semImagem ? `<button class="btn ghost" id="ugc-sem" style="margin-top:8px">Usar minha foto de frente como início</button>` : ''}`;
+  $('#ugc-ok')?.addEventListener('click', () => ugcClipes());
+  $('#ugc-outra')?.addEventListener('click', () => { ugc.job = null; saveJob(); ugcGenerate(); });
+  $('#ugc-sem')?.addEventListener('click', () => { const r = refsAtuais()[0]; if (!r) return toast('Envie a foto de frente'); ugc.job = { fase: 'aprovar', imagemUrl: r }; saveJob(); paintStart(); });
+}
+
+async function ugcGenerate() {
+  if (ugc.job?.fase === 'clipes') return ugcEsperarClipes();
+  if (ugc.job?.fase === 'aprovar') return paintStart();
+  const refs = refsAtuais();
+  if (!refs.length) return toast(ugc.pessoa === 'eu' ? 'Envie pelo menos a sua foto de frente' : 'Escolha ou envie um avatar');
+  if (!ugc.produtoFoto) return toast('Escolha a foto do produto');
+  if (!falasAtuais().length) return toast('Escreva o roteiro primeiro');
+  state.busy = true; const gb = $('#generate'); gb.disabled = true; gb.innerHTML = '<span class="spin"></span>Criando a foto inicial…';
+  ugc.job = { fase: 'imagem' }; paintStart('Criando você segurando o produto… leva uns 30 segundos.');
+  $('#ugc-start').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  try {
+    let st = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'imagem', pessoa: ugc.pessoa, refs, produtoFoto: ugc.produtoFoto, modelo: modeloAtual(), produtoNome: state.product?.name }) });
+    for (let k = 0; !st.url && !st.failed && st.id && k < 40; k++) {
+      await sleep(5000);
+      [st] = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'status', tipo: 'images', ids: [st.id] }) });
+    }
+    if (!st.url) throw new Error(st.error || 'A foto inicial não ficou pronta');
+    ugc.job = { fase: 'aprovar', imagemUrl: st.url }; saveJob(); paintStart();
+  } catch (e) {
+    ugc.job = { fase: 'erro', semImagem: ugc.pessoa === 'eu' }; paintStart('⚠️ ' + e.message);
+  } finally { state.busy = false; gb.disabled = false; paintTipo(); }
+}
+
+async function ugcClipes() {
+  const falas = falasAtuais();
+  if (!falas.length) return toast('Escreva o roteiro primeiro');
+  state.busy = true; const gb = $('#generate'); gb.disabled = true; gb.innerHTML = '<span class="spin"></span>Gerando as cenas…';
+  $('#progress-card').hidden = false; $('#result').hidden = true; setProgress(0.03, 'Enviando as cenas para o FlowBooster');
+  $('#progress-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  try {
+    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'clipes', imagem: ugc.job.imagemUrl, falas, modelo: modeloAtual() }) });
+    ugc.job = { ...ugc.job, fase: 'clipes', falas, clipes: r.clipes, desde: Date.now() }; saveJob();
+  } catch (e) { setProgress(0, '⚠️ ' + e.message); state.busy = false; gb.disabled = false; paintTipo(); return; }
+  state.busy = false;
+  return ugcEsperarClipes();
+}
+
+async function ugcEsperarClipes() {
+  state.busy = true; const gb = $('#generate'); gb.disabled = true; gb.innerHTML = '<span class="spin"></span>Gerando as cenas…';
+  $('#progress-card').hidden = false;
+  try {
+    for (let k = 0; k < 120; k++) {
+      const falta = ugc.job.clipes.filter((c) => !c.url && !c.failed);
+      if (!falta.length) break;
+      const st = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'status', ids: falta.map((c) => c.id) }) });
+      for (const x of st) { const c = ugc.job.clipes.find((y) => y.id === x.id); if (c) Object.assign(c, { url: x.url, failed: x.failed, error: x.error }); }
+      saveJob();
+      const prontos = ugc.job.clipes.filter((c) => c.url).length, tot = ugc.job.clipes.length;
+      setProgress(0.05 + 0.6 * prontos / tot, `Cenas prontas: ${prontos} de ${tot} (cada uma leva alguns minutos)`);
+      if (ugc.job.clipes.every((c) => c.url || c.failed)) break;
+      await sleep(15000);
+    }
+    const ok = ugc.job.clipes.filter((c) => c.url);
+    if (!ok.length) throw new Error('Nenhuma cena ficou pronta: ' + (ugc.job.clipes.find((c) => c.error)?.error || 'tente de novo'));
+    if (ok.length < ugc.job.clipes.length) toast(`${ugc.job.clipes.length - ok.length} cena(s) falharam; monto com as que ficaram prontas`, 5000);
+    ugc.job.fase = 'montar'; saveJob();
+    await ugcMontar(ok.map((c) => c.url));
+  } catch (e) { setProgress(0, '⚠️ ' + e.message); }
+  finally { state.busy = false; gb.disabled = false; paintTipo(); }
+}
+
+async function ugcMontar(clipes) {
+  setProgress(0.66, 'Colocando a sua voz e juntando');
+  const body = { acao: 'montar', clipes, falas: ugc.job.falas, voice: $('#voice').value, music: $('#music').value, hd: state.quality === 'hd',
+    title: state.product?.name, caption: buildCaption(), whatsapp: state.whatsapp, offerLink: state.product?.offerLink };
+  const r = await fetch('/api/ugc', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-pin': state.pin }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).error || `Erro ${r.status}`);
+  const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', fim = false;
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true }); let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
+      const m = JSON.parse(line);
+      if (m.p) setProgress(0.66 + 0.34 * m.p, m.msg);
+      if (m.error) throw new Error(m.error);
+      if (m.done) { fim = true; ugc.job = null; saveJob(); paintStart(); showResult(m.video); }
+    }
+  }
+  if (!fim) throw new Error('A conexão caiu. O vídeo pode aparecer em Meus vídeos em instantes.');
+}
+
 // ---------- início ----------
 $('#link').value = S.link || '';
 $('#script').value = S.script || '';
@@ -331,4 +545,5 @@ $('#hook').value = S.hook || '';
 paintQuality();
 renderEditor();
 show(state.pin ? 'create' : 'pin');
+if (state.pin) paintTipo();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

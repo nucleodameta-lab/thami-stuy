@@ -10,6 +10,11 @@
     },
     "api/script.js": {
       "maxDuration": 60
+    },
+    "api/ugc.js": {
+      "maxDuration": 300,
+      "memory": 2048,
+      "includeFiles": "{api/_assets/**,node_modules/ffmpeg-static/ffmpeg}"
     }
   },
   "headers": [
