@@ -522,7 +522,15 @@ async function ugcEsperarClipes() {
       await sleep(15000);
     }
     const ok = ugc.job.clipes.filter((c) => c.url);
-    if (!ok.length) throw new Error('Nenhuma cena ficou pronta: ' + (ugc.job.clipes.find((c) => c.error)?.error || 'tente de novo'));
+    if (!ok.length) {
+      // todas falharam (ex.: FlowBooster sem crédito): volta para "Aprovar" com a mesma foto, sem perder nada
+      const erro = ugc.job.clipes.find((c) => c.error)?.error || 'tente de novo';
+      ugc.job = { fase: 'aprovar', imagemUrl: ugc.job.imagemUrl }; saveJob();
+      $('#progress-card').hidden = true;
+      paintStart(`⚠️ As cenas não ficaram prontas: ${erro} Quando resolver, toque em Aprovar para tentar de novo com a mesma foto.`);
+      $('#ugc-start').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     if (ok.length < ugc.job.clipes.length) toast(`${ugc.job.clipes.length - ok.length} cena(s) falharam; monto com as que ficaram prontas`, 5000);
     ugc.job.fase = 'montar'; saveJob();
     await ugcMontar(ok.map((c) => c.url));
