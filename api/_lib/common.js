@@ -1,17 +1,14 @@
-import crypto from 'node:crypto';
+import { vault, pinOk, usePin } from './vault.js';
 
 export const VOICES = {
   pro: { id: 'Y7hWg8PHPCaC5ge9JbiV', label: 'Thamirys (profissional)' },
   clone: { id: 'lbBFqmcgxS8M8Xboc5AC', label: 'Thamirys (clone rápido)' },
 };
 
-export function checkPin(req, res) {
-  const pin = process.env.APP_PIN;
-  const got = req.headers['x-app-pin'] || '';
-  if (!pin || got.length !== pin.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(pin))) {
-    res.status(401).json({ error: 'PIN inválido' });
-    return false;
-  }
+export async function checkPin(req, res) {
+  const pin = String(req.headers['x-app-pin'] || req.query?.pin || '');
+  if (!(await pinOk(pin))) { res.status(401).json({ error: 'PIN inválido' }); return false; }
+  usePin(pin);
   return true;
 }
 
@@ -60,18 +57,8 @@ export function extractIds(url) {
 }
 
 export async function shopeeAffiliate(query, variables = {}) {
-  const appId = process.env.SHOPEE_APP_ID, secret = process.env.SHOPEE_SECRET;
-  if (!appId || !secret) throw new Error('Credenciais da Shopee não configuradas');
-  const ts = Math.floor(Date.now() / 1000).toString();
-  const payload = JSON.stringify({ query, variables });
-  const sig = crypto.createHash('sha256').update(appId + ts + payload + secret).digest('hex');
-  const r = await fetch('https://open-api.affiliate.shopee.com.br/graphql', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `SHA256 Credential=${appId}, Timestamp=${ts}, Signature=${sig}` },
-    body: payload,
-  });
-  const j = await r.json();
-  if (j.errors) throw new Error('Shopee: ' + JSON.stringify(j.errors).slice(0, 300));
+  const { json: j } = await vault({ action: 'shopee', query, variables });
+  if (j.errors || j.error) throw new Error('Shopee: ' + JSON.stringify(j.errors || j.error).slice(0, 300));
   return j.data;
 }
 
@@ -134,47 +121,51 @@ function collectFromItem(item, out) {
   }
 }
 
-// ---------- IA (Vercel AI Gateway) ----------
+// ---------- IA: Vercel AI Gateway (sem chave, via OIDC) e, se falhar, uma IA gratuita ----------
 export async function aiText({ system, prompt, model = 'anthropic/claude-sonnet-5.5', maxTokens = 1200 }) {
-  let token = process.env.AI_GATEWAY_API_KEY;
-  if (!token) {
-    const { getVercelOidcToken } = await import('@vercel/functions/oidc');
-    token = await getVercelOidcToken();
-  }
-  const models = [model, 'anthropic/claude-haiku-5.5'];
   let lastErr;
-  for (const m of models) {
-    const r = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ model: m, max_tokens: maxTokens, temperature: 0.9, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok && j.choices?.[0]?.message?.content) return j.choices[0].message.content;
-    lastErr = new Error(`IA (${m}) ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
+  try {
+    let token = process.env.AI_GATEWAY_API_KEY;
+    if (!token) { const { getVercelOidcToken } = await import('@vercel/functions/oidc'); token = await getVercelOidcToken(); }
+    for (const m of [model, 'anthropic/claude-haiku-5.5']) {
+      const r = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ model: m, max_tokens: maxTokens, temperature: 0.9, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.choices?.[0]?.message?.content) return j.choices[0].message.content;
+      lastErr = new Error(`IA (${m}) ${r.status}`);
+    }
+  } catch (e) { lastErr = e; }
+  for (const model of ['openai', 'openai-fast', 'mistral']) {
+    try {
+      const r = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.9, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }),
+        signal: AbortSignal.timeout(45000),
+      });
+      const j = await r.json().catch(() => ({}));
+      const c = j.choices?.[0]?.message?.content;
+      if (r.ok && c) return c;
+      lastErr = new Error(`IA ${model} ${r.status}`);
+    } catch (e) { lastErr = e; }
   }
   throw lastErr;
 }
 
 // ---------- ElevenLabs ----------
 export async function tts({ text, voice = 'pro', speed = 1.05 }) {
-  const key = process.env.ELEVENLABS_API_KEY;
-  if (!key) throw new Error('Chave do ElevenLabs não configurada');
-  const v = VOICES[voice] || VOICES.pro;
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${v.id}/with-timestamps?output_format=mp3_44100_128`, {
-    method: 'POST',
-    headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      text, model_id: 'eleven_multilingual_v2',
-      voice_settings: { stability: 0.45, similarity_boost: 0.85, style: 0.25, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.8, speed)) },
-    }),
-  });
-  if (!r.ok) {
-    const t = await r.text();
-    if (r.status === 401) throw new Error('ElevenLabs recusou a chave (401).');
+  const body = {
+    text, model_id: 'eleven_multilingual_v2',
+    voice_settings: { stability: 0.45, similarity_boost: 0.85, style: 0.25, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.8, speed)) },
+  };
+  const { ok, status, json: j } = await vault({ action: 'tts', voice: VOICES[voice] ? voice : 'pro', body });
+  if (!ok) {
+    const t = JSON.stringify(j);
+    if (/não configurada/.test(t)) throw new Error('Chave do ElevenLabs não configurada');
+    if (status === 401 || /invalid_api_key/.test(t)) throw new Error('ElevenLabs recusou a chave.');
     if (/quota|credits/i.test(t)) throw new Error('Acabaram os créditos do ElevenLabs.');
-    throw new Error(`ElevenLabs ${r.status}: ${t.slice(0, 200)}`);
+    throw new Error(`ElevenLabs ${status}: ${t.slice(0, 200)}`);
   }
-  const j = await r.json();
   return { audio: Buffer.from(j.audio_base64, 'base64'), alignment: j.alignment || j.normalized_alignment };
 }

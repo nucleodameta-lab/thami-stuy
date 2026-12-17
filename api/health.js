@@ -1,17 +1,20 @@
-import { list } from '@vercel/blob';
-import { shopeeAffiliate } from './_lib/common.js';
+import { vault } from './_lib/vault.js';
 
-// Saúde pública: só diz se cada peça está configurada e respondendo (sem segredos)
+// Saúde: com ?pin= mostra se cofre, Shopee, ElevenLabs e armazenamento respondem (sem segredos)
 export default async function handler(req, res) {
-  const out = { env: {} };
-  for (const k of ['APP_PIN', 'SHOPEE_APP_ID', 'SHOPEE_SECRET', 'ELEVENLABS_API_KEY', 'BLOB_READ_WRITE_TOKEN']) out.env[k] = !!process.env[k];
-  try { await list({ limit: 1 }); out.blob = 'ok'; } catch (e) { out.blob = 'erro: ' + e.message.slice(0, 120); }
+  const out = { server: 'ok' };
+  const pin = String(req.query.pin || req.headers['x-app-pin'] || '');
   try {
-    const d = await shopeeAffiliate('{productOfferV2(keyword:"garrafa termica",limit:1,sortType:2){nodes{itemId shopId productLink}}}');
-    const n = d?.productOfferV2?.nodes?.[0];
-    out.shopee = n ? 'ok' : 'vazio';
-    out.sample = n ? { shopId: n.shopId, itemId: n.itemId, link: n.productLink } : null;
-  } catch (e) { out.shopee = 'erro: ' + e.message.slice(0, 160); }
+    const p = await vault({ action: 'ping' }, pin);
+    out.vault = p.ok ? 'ok' : 'erro';
+    out.eleven = p.json.eleven ? 'ok' : 'falta a chave';
+    const l = await vault({ action: 'list', prefix: 'meta' }, pin);
+    out.storage = l.ok ? `ok (${(l.json.blobs || []).length} vídeos)` : 'erro: ' + l.json.error;
+    const s = await vault({ action: 'shopee', query: '{productOfferV2(listType:0,sortType:2,page:1,limit:1){nodes{itemId shopId productName}}}' }, pin);
+    out.shopee = s.json?.data?.productOfferV2?.nodes?.length ? 'ok' : 'erro: ' + JSON.stringify(s.json).slice(0, 200);
+  } catch (e) {
+    out.vault = e.status === 401 ? (pin ? 'PIN errado' : 'no ar (mande ?pin= para testar tudo)') : 'erro: ' + e.message;
+  }
   res.setHeader('cache-control', 'no-store');
   res.json(out);
 }

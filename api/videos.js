@@ -1,8 +1,8 @@
-import { list, del } from '@vercel/blob';
+import { list, del } from './_lib/blob.js';
 import { checkPin } from './_lib/common.js';
 
 export default async function handler(req, res) {
-  if (!checkPin(req, res)) return;
+  if (!(await checkPin(req, res))) return;
   try {
     const { blobs } = await list({ prefix: 'meta/', limit: 1000 });
     if (req.method === 'DELETE') {
