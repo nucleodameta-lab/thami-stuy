@@ -164,8 +164,9 @@ async function writeScript(prev = '') {
 }
 $('#regen').addEventListener('click', () => writeScript($('#script').value));
 $('#cta').value = localStorage.getItem('cta') || 'sacolinha';
-$('#estilo').value = localStorage.getItem('estilo') || 'achadinho';
-$('#estilo').addEventListener('change', () => localStorage.setItem('estilo', $('#estilo').value));
+// Vitrine Shopee é o padrão (é o modelo do vídeo do fone que ela aprovou)
+$('#estilo').value = localStorage.getItem('estilo2') || 'vitrine';
+$('#estilo').addEventListener('change', () => localStorage.setItem('estilo2', $('#estilo').value));
 $('#cta-text').value = localStorage.getItem('ctaTexto') || '';
 $('#cta-text').hidden = $('#cta').value !== 'outro';
 $('#cta').addEventListener('change', () => { localStorage.setItem('cta', $('#cta').value); $('#cta-text').hidden = $('#cta').value !== 'outro'; });
