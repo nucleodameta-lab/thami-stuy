@@ -53,6 +53,37 @@
       <div class="card product" id="product"></div>
 
       <div class="card">
+        <h2>Tipo de vídeo</h2>
+        <div class="tabs" id="tipo"><button data-v="cenas" class="on">Cenas do anúncio</button><button data-v="ugc">UGC com avatar</button></div>
+        <p class="hint" id="tipo-hint">Fotos e vídeos do anúncio com a sua voz narrando.</p>
+      </div>
+
+      <div id="ugc-box" hidden>
+        <div class="card">
+          <h2>Quem aparece</h2>
+          <div class="tabs" id="pessoa"><button data-v="eu" class="on">Eu</button><button data-v="avatar">Avatar</button></div>
+          <div id="fotos-eu"></div>
+          <div id="avatares" hidden></div>
+          <input id="ugc-file" type="file" accept="image/*" hidden>
+        </div>
+        <div class="card">
+          <h2>Foto do produto</h2>
+          <div class="grid" id="prod-fotos"></div>
+          <p class="hint">Toque na foto que mostra melhor o produto. Ela vai na sua mão no vídeo.</p>
+        </div>
+        <div class="card">
+          <h2>Modelo do vídeo</h2>
+          <select id="ugc-modelo"></select>
+          <details class="meu-modelo"><summary>Criar meu modelo de prompt</summary>
+            <input id="mm-nome" maxlength="50" placeholder="Nome, ex.: Cozinha de manhã">
+            <textarea id="mm-prompt" rows="5" placeholder="Cole aqui o seu prompt (texto ou JSON). Ex.: /ULTRAREALISTICPOV PRODUCT-DEMO em português do Brasil, no text, no captions…"></textarea>
+            <button id="mm-salvar" class="btn ghost small">Salvar modelo</button>
+          </details>
+        </div>
+        <div class="card" id="ugc-start" hidden></div>
+      </div>
+
+      <div class="card" id="cenas-card">
         <div class="row between"><h2>Cenas</h2><span class="muted small" id="scene-count"></span></div>
         <div class="tabs" id="scene-tabs">
           <button data-t="produto" class="on">Do produto</button>
@@ -81,14 +112,15 @@
           </select>
         </div>
         <input id="cta-text" maxlength="80" placeholder="Sua chamada, ex.: corre no link do perfil" hidden>
-        <label class="field"><span>Gancho escrito no topo</span>
+        <p class="hint" id="ugc-script-hint" hidden>Uma linha por cena de 8 segundos (até 16 palavras cada). Você fala isso olhando para a câmera.</p>
+        <label class="field" id="hook-field"><span>Gancho escrito no topo</span>
           <div class="row gap"><input id="hook" maxlength="40" placeholder="Ex.: ACHEI NA SHOPEE"><label class="switch"><input type="checkbox" id="hook-on" checked><i></i></label></div>
         </label>
       </div>
 
       <div class="card">
         <h2>Ajustes</h2>
-        <label class="opt"><div><b>Modelo do vídeo</b><small>Vitrine: letreiros grandes, selo de preço, nota, vendidos e botão no fim</small></div>
+        <label class="opt cenas-only"><div><b>Modelo do vídeo</b><small>Vitrine: letreiros grandes, selo de preço, nota, vendidos e botão no fim</small></div>
           <select id="estilo"><option value="achadinho">Achadinho</option><option value="vitrine">Vitrine Shopee</option></select></label>
         <label class="opt"><div><b>Voz</b><small>Sua voz clonada no ElevenLabs</small></div>
           <select id="voice"><option value="clone">Thamirys Porto</option><option value="pro">Thamirys Porto Profissional</option></select></label>
@@ -96,9 +128,9 @@
           <select id="speed"><option value="1">Normal</option><option value="1.07" selected>Animado</option><option value="1.14">Rápido</option></select></label>
         <label class="opt"><div><b>Música de fundo</b></div>
           <select id="music"><option value="aleatoria">Aleatória</option><option value="animada">Animada</option><option value="pop">Pop</option><option value="suave">Suave</option><option value="lofi">Lo-fi</option><option value="nenhuma">Sem música</option></select></label>
-        <label class="opt"><div><b>Legendas animadas</b></div><span class="switch"><input type="checkbox" id="captions" checked><i></i></span></label>
-        <label class="opt"><div><b>Transições</b></div><span class="switch"><input type="checkbox" id="transitions" checked><i></i></span></label>
-        <label class="opt"><div><b>Anti-punição</b><small>Cada vídeo sai diferente (ordem, cores, zoom, cortes) para a rede não marcar como repetido</small></div><span class="switch"><input type="checkbox" id="anti" checked><i></i></span></label>
+        <label class="opt cenas-only"><div><b>Legendas animadas</b></div><span class="switch"><input type="checkbox" id="captions" checked><i></i></span></label>
+        <label class="opt cenas-only"><div><b>Transições</b></div><span class="switch"><input type="checkbox" id="transitions" checked><i></i></span></label>
+        <label class="opt cenas-only"><div><b>Anti-punição</b><small>Cada vídeo sai diferente (ordem, cores, zoom, cortes) para a rede não marcar como repetido</small></div><span class="switch"><input type="checkbox" id="anti" checked><i></i></span></label>
       </div>
 
       <div class="card" id="progress-card" hidden>

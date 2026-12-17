@@ -21,7 +21,7 @@ const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 export default async function handler(req, res) {
   if (!(await checkPin(req, res))) return;
   try {
-    const { product = {}, cta = 'sacolinha', ctaTexto = '', recentes = [], anterior = '', estilo = '' } = await readJson(req);
+    const { product = {}, cta = 'sacolinha', ctaTexto = '', recentes = [], anterior = '', estilo = '', modo = '' } = await readJson(req);
     const c = CTAS[cta] || { fala: ctaTexto || CTAS.sacolinha.fala, escrita: (ctaTexto || '').toUpperCase().slice(0, 30) };
     const opcoes = pickHooks(Array.isArray(recentes) ? recentes.slice(-4) : []);
     const dados = {
@@ -34,7 +34,8 @@ export default async function handler(req, res) {
 Tipos de gancho para escolher UM (com exemplos): ${JSON.stringify(opcoes)}
 Chamada para ação: "${c.fala}".
 ${estilo ? `Estilo pedido: ${estilo}.` : ''}
-${anterior ? `Escreva uma versão DIFERENTE desta, com outro gancho: ${anterior}` : ''}`;
+${anterior ? `Escreva uma versão DIFERENTE desta, com outro gancho: ${anterior}` : ''}
+${modo === 'ugc' ? 'MODO UGC: ela fala olhando para a câmera, segurando o produto, em 3 cenas de 8 segundos. Devolva também "falas": exatamente 3 frases, cada uma com NO MÁXIMO 16 palavras; a 1ª é o gancho, a 2ª benefício ou prova, a 3ª traz a chamada para ação. "roteiro" = as 3 falas juntas.' : ''}`;
     let j;
     try {
       const txt = await aiText({ system: SYSTEM, prompt });
@@ -54,6 +55,7 @@ ${anterior ? `Escreva uma versão DIFERENTE desta, com outro gancho: ${anterior}
     res.json({
       hook: j.gancho || '', hookTipo: j.gancho_tipo || opcoes[0].tipo, script: j.roteiro || '',
       caption: String(j.legenda_shopee || '').trim(), whatsapp, ctaEscrita: c.escrita,
+      falas: modo === 'ugc' ? falasDe(j) : undefined,
       placas: Array.isArray(j.placas) ? j.placas.filter((x) => x && x.na_palavra && x.l2).slice(0, 4) : [],
     });
   } catch (e) {
@@ -75,4 +77,18 @@ export function modelo(p, c, op) {
     legenda_shopee: `${nome}\nFacilita o dia a dia ✨\n${c.escrita}\n#achadinhos #shopee #achadosdashopee #comprinhas`,
     whatsapp: `🛍️ *${nome}*\n\n✅ Prático no dia a dia${p.rating ? `\n⭐ Nota ${Number(p.rating).toFixed(1)}${p.sales ? ` · +${Number(p.sales).toLocaleString('pt-BR')} vendidos` : ''}` : ''}${p.price ? `\n\n💰 *${brl(p.price)}*` : ''}`,
   };
+}
+
+// 3 falas curtas (uma por cena de 8 s) para o modo UGC
+function falasDe(j) {
+  let f = Array.isArray(j.falas) ? j.falas.map((x) => String(x).trim()).filter(Boolean) : [];
+  if (f.length < 2) {
+    const frases = String(j.roteiro || '').match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) || [];
+    f = []; let cur = '';
+    for (const fr of frases) {
+      if (cur && (cur + ' ' + fr).split(/\s+/).length > 16) { f.push(cur); cur = fr; } else cur = (cur + ' ' + fr).trim();
+    }
+    if (cur) f.push(cur);
+  }
+  return f.slice(0, 4);
 }
