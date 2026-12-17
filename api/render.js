@@ -26,7 +26,7 @@ async function job(body, progress) {
   const id = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + crypto.randomBytes(5).toString('hex');
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'vid-'));
   try {
-    const { scenes = [], script, voice = 'pro', opts = {}, product = {}, caption = '' } = body;
+    const { scenes = [], script, voice = 'clone', opts = {}, product = {}, caption = '' } = body;
     if (!script || script.trim().length < 10) throw new Error('O roteiro está vazio');
     if (!scenes.length) throw new Error('Escolha pelo menos uma cena');
 
