@@ -12,8 +12,9 @@ Regras da fala:
 - Tamanho: entre 50 e 80 palavras.
 Legenda da Shopee Vídeo: 1ª linha com o nome do produto nas palavras que o comprador digita na busca (até 90 caracteres), 2ª linha com 1 benefício + 1 emoji, 3ª linha a chamada para ação, 4ª linha de 3 a 5 hashtags (#achadinhos #shopee e as do tipo de produto). Sem link (a Shopee liga o produto sozinha).
 Texto de WhatsApp: formatação do WhatsApp (*negrito* com um asterisco, ~riscado~), emojis com moderação: 1ª linha emoji + *nome curto*; linha vazia; 2 linhas "✅ benefício"; se houver nota/vendidos, "⭐ Nota X · +N vendidos"; linha vazia; "💰 *R$ X*" se houver preço; NÃO escreva o link (o app coloca).
+Letreiros (para o modelo Vitrine): 2 ou 3 benefícios em letras grandes. Cada um: "na_palavra" = UMA palavra copiada exatamente do roteiro (onde o letreiro entra, na ordem da fala, sem repetir), "l1" = linha de cima até 18 caracteres, "l2" = destaque até 14 caracteres. Não use preço, nota nem vendidos (já têm selo próprio).
 Responda SOMENTE com JSON válido:
-{"gancho_tipo":"tipo usado","gancho":"texto de 2 a 5 palavras para aparecer escrito no topo","roteiro":"fala completa","legenda_shopee":"...","whatsapp":"..."}`;
+{"gancho_tipo":"tipo usado","gancho":"texto de 2 a 5 palavras para aparecer escrito no topo","roteiro":"fala completa","legenda_shopee":"...","whatsapp":"...","placas":[{"na_palavra":"...","l1":"...","l2":"..."}]}`;
 
 const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
@@ -53,6 +54,7 @@ ${anterior ? `Escreva uma versão DIFERENTE desta, com outro gancho: ${anterior}
     res.json({
       hook: j.gancho || '', hookTipo: j.gancho_tipo || opcoes[0].tipo, script: j.roteiro || '',
       caption: String(j.legenda_shopee || '').trim(), whatsapp, ctaEscrita: c.escrita,
+      placas: Array.isArray(j.placas) ? j.placas.filter((x) => x && x.na_palavra && x.l2).slice(0, 4) : [],
     });
   } catch (e) {
     console.error(e);

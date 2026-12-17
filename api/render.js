@@ -64,7 +64,7 @@ async function job(body, progress) {
     const result = await renderVideo({
       ffmpeg, fontsDir: path.join(ASSETS, 'fonts'), musicFile, workDir: work,
       scenes: ok, narration: { path: narPath, duration: narDur, words },
-      opts: { ...opts, title: product.name, hook: opts.hookOn === false ? null : opts.hook },
+      opts: { ...opts, title: product.name, hook: opts.hookOn === false ? null : opts.hook, product: { price: product.price, priceMax: product.priceMax, rating: product.rating, sales: product.sales }, placas: Array.isArray(opts.placas) ? opts.placas.slice(0, 4) : [] },
       onProgress: progress,
     });
 

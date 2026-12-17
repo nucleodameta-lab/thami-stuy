@@ -8,12 +8,14 @@ const state = {
   selected: S.selected || [],    // urls em ordem
   caption: S.caption || '',
   whatsapp: S.whatsapp || '',
+  placas: S.placas || [],
+  ctaEscrita: S.ctaEscrita || '',
   quality: S.quality || 'sd',
   tab: 'produto',
   busy: false,
 };
 const save = () => localStorage.setItem('draft', JSON.stringify({
-  product: state.product, scenes: state.scenes, selected: state.selected, caption: state.caption, whatsapp: state.whatsapp, quality: state.quality,
+  product: state.product, scenes: state.scenes, selected: state.selected, caption: state.caption, whatsapp: state.whatsapp, placas: state.placas, ctaEscrita: state.ctaEscrita, quality: state.quality,
   script: $('#script').value, hook: $('#hook').value, link: $('#link').value,
 }));
 
@@ -153,7 +155,7 @@ async function writeScript(prev = '') {
   try {
     const recentes = JSON.parse(localStorage.getItem('hookTipos') || '[]');
     const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, ctaTexto: $('#cta-text').value.trim(), recentes, anterior: prev }) });
-    $('#script').value = r.script; $('#hook').value = r.hook; state.caption = r.caption; state.whatsapp = r.whatsapp || '';
+    $('#script').value = r.script; $('#hook').value = r.hook; state.caption = r.caption; state.whatsapp = r.whatsapp || ''; state.placas = r.placas || []; state.ctaEscrita = r.ctaEscrita || '';
     if (r.hookTipo) localStorage.setItem('hookTipos', JSON.stringify([...recentes, r.hookTipo].slice(-6)));
     updateLen(); save();
   } catch (e) { toast(e.message, 4000); }
@@ -161,6 +163,8 @@ async function writeScript(prev = '') {
 }
 $('#regen').addEventListener('click', () => writeScript($('#script').value));
 $('#cta').value = localStorage.getItem('cta') || 'sacolinha';
+$('#estilo').value = localStorage.getItem('estilo') || 'achadinho';
+$('#estilo').addEventListener('change', () => localStorage.setItem('estilo', $('#estilo').value));
 $('#cta-text').value = localStorage.getItem('ctaTexto') || '';
 $('#cta-text').hidden = $('#cta').value !== 'outro';
 $('#cta').addEventListener('change', () => { localStorage.setItem('cta', $('#cta').value); $('#cta-text').hidden = $('#cta').value !== 'outro'; });
@@ -191,6 +195,7 @@ $('#generate').addEventListener('click', async () => {
       hd: state.quality === 'hd', captions: $('#captions').checked, transitions: $('#transitions').checked,
       antiPunicao: $('#anti').checked, music: $('#music').value, hook: $('#hook').value.trim(), hookOn: $('#hook-on').checked,
       speed: Number($('#speed').value),
+      estilo: $('#estilo').value, placas: state.placas, ctaEscrita: state.ctaEscrita,
     },
   };
   let finished = false;
