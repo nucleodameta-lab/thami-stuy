@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     const ids = await resolveShopeeLink(link);
     let p = null;
     try {
-      const d = await shopeeAffiliate(`query($s:Int64,$i:Int64){productOfferV2(shopId:$s,itemId:$i,limit:1){nodes{${FIELDS}}}}`, { s: Number(ids.shopId), i: Number(ids.itemId) });
+      const d = await shopeeAffiliate(`query($s:Int64,$i:Int64){productOfferV2(shopId:$s,itemId:$i,limit:1){nodes{${FIELDS}}}}`, { s: String(ids.shopId), i: String(ids.itemId) });
       p = d?.productOfferV2?.nodes?.[0] || null;
     } catch (e) { console.log('afiliado falhou', e.message); }
     const media = await shopeeMedia(ids);
