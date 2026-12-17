@@ -189,12 +189,12 @@ export async function aiText({ system, prompt, model = 'anthropic/claude-sonnet-
 }
 
 // ---------- ElevenLabs ----------
-export async function tts({ text, voice = 'pro', speed = 1.05 }) {
+export async function tts({ text, voice = 'clone', speed = 1.05 }) {
   const body = {
     text, model_id: 'eleven_multilingual_v2',
     voice_settings: { stability: 0.45, similarity_boost: 0.85, style: 0.25, use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.8, speed)) },
   };
-  const { ok, status, json: j } = await vault({ action: 'tts', voice: VOICES[voice] ? voice : 'pro', body });
+  const { ok, status, json: j } = await vault({ action: 'tts', voice: VOICES[voice] ? voice : 'clone', body });
   if (!ok) {
     const t = JSON.stringify(j);
     if (/não configurada/.test(t)) throw new Error('Chave do ElevenLabs não configurada');
