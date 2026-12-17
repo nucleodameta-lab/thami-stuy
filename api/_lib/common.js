@@ -23,31 +23,46 @@ export async function readJson(req) {
 export const BROWSER_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 
 // ---------- Shopee ----------
+const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const SHOPEE_HOST = /(^|\.)shopee\.com\.br$|(^|\.)shp\.ee$/i;
+
+function unescapeHtml(h) {
+  return h.replace(/\\u002F/gi, '/').replace(/\\x2F/gi, '/').replace(/\\\//g, '/').replace(/%2F/gi, '/').replace(/%3A/gi, ':').replace(/%3F/gi, '?').replace(/%3D/gi, '=').replace(/%26/gi, '&').replace(/&amp;/g, '&');
+}
+
+// Segue o link (curto ou não) até achar shopId/itemId. Tenta como computador e como celular.
 export async function resolveShopeeLink(link) {
-  let url = String(link || '').trim();
-  const m0 = url.match(/https?:\/\/\S+/);
-  if (m0) url = m0[0];
-  if (!/^https?:\/\//.test(url)) url = 'https://' + url;
+  let start = String(link || '').trim();
+  const m0 = start.match(/https?:\/\/\S+/);
+  if (m0) start = m0[0];
+  if (!/^https?:\/\//.test(start)) start = 'https://' + start;
   const trail = [];
-  for (let i = 0; i < 10; i++) {
-    const ids = extractIds(url);
-    if (ids) return { ...ids, url };
-    let r;
-    try {
-      r = await fetch(url, { redirect: 'manual', headers: { 'user-agent': BROWSER_UA, 'accept-language': 'pt-BR,pt;q=0.9', accept: 'text/html,*/*' } });
-    } catch (e) { trail.push('erro ' + e.message); break; }
-    const loc = r.headers.get('location');
-    trail.push(`${r.status} ${new URL(url).host}${loc ? ' > ' + new URL(loc, url).host + new URL(loc, url).pathname.slice(0, 30) : ''}`);
-    if (loc) { url = new URL(loc, url).toString(); continue; }
-    // página com o link dentro (às vezes com barras escapadas ou redirecionamento por JS)
-    const html = (await r.text()).replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
-    const idsHtml = extractIds(html);
-    if (idsHtml) return { ...idsHtml, url };
-    const inner = html.match(/https?:\/\/(?:[a-z]+\.)?shopee\.com\.br\/[^"'<>\s]+/g)?.find((u) => u !== url && !/\.(js|css|png|jpg|svg|ico)(\?|$)/.test(u));
-    if (inner) { url = inner; continue; }
-    break;
+  for (const ua of [DESKTOP_UA, BROWSER_UA, 'facebookexternalhit/1.1']) {
+    let url = start;
+    for (let i = 0; i < 8; i++) {
+      const ids = extractIds(url);
+      if (ids) return { ...ids, url };
+      let host;
+      try { host = new URL(url).host; } catch { break; }
+      if (!SHOPEE_HOST.test(host)) { trail.push('fora da shopee ' + host); break; }
+      let r;
+      try { r = await fetch(url, { redirect: 'manual', headers: { 'user-agent': ua, 'accept-language': 'pt-BR,pt;q=0.9', accept: 'text/html,application/xhtml+xml,*/*' } }); }
+      catch (e) { trail.push('erro ' + e.message); break; }
+      const loc = r.headers.get('location');
+      trail.push(`${ua.slice(0, 7)} ${r.status} ${host}${loc ? '>' + loc.slice(0, 60) : ''}`);
+      if (loc) { url = new URL(loc, url).toString(); continue; }
+      const html = unescapeHtml(await r.text());
+      const cands = (html.match(/https?:\/\/(?:[a-z]+\.)?shopee\.com\.br\/[^"'<>\s\\]+/g) || []);
+      const best = cands.find((u) => extractIds(u));
+      if (best) return { ...extractIds(best), url: best };
+      const idsHtml = extractIds(html.slice(0, 300000));
+      if (idsHtml) return { ...idsHtml, url };
+      const meta = html.match(/http-equiv=["']?refresh["']?[^>]*url=([^"'>\s]+)/i) || html.match(/location(?:\.href)?\s*=\s*["']([^"']+)/i);
+      if (meta) { url = new URL(meta[1], url).toString(); continue; }
+      break;
+    }
   }
-  throw new Error(`Não consegui achar o produto nesse link. Copie o link direto do app da Shopee (Compartilhar › Copiar link). [${trail.join(' | ').slice(0, 220)}]`);
+  throw new Error(`Não consegui achar o produto nesse link. Copie o link direto do app da Shopee (Compartilhar › Copiar link). [${trail.join(' | ').slice(0, 300)}]`);
 }
 
 export function extractIds(text) {
