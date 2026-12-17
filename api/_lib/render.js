@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { planVitrine, buildVitrineAss, synthSfx } from './vitrine.js';
 
 const FPS = 30;
 
@@ -142,7 +143,7 @@ export function planSlots(scenes, total, r, { shuffle }) {
 
 const XFADES = ['fade', 'smoothleft', 'smoothright', 'smoothup', 'slideleft', 'slideup', 'circleopen', 'wiperight', 'zoomin', 'fadewhite', 'radial', 'hlslice'];
 
-async function renderSegment(ffmpeg, { scene, meta, outFile, W, H, dur, r, anti, sceneOffset }) {
+async function renderSegment(ffmpeg, { scene, meta, outFile, W, H, dur, r, anti, sceneOffset, card }) {
   const isVideo = scene.type === 'video';
   const fit = meta.width && meta.height ? Math.min(W / meta.width, H / meta.height) : 1;
   const fw = even((meta.width || W) * fit), fh = even((meta.height || H) * fit);
@@ -169,7 +170,14 @@ async function renderSegment(ffmpeg, { scene, meta, outFile, W, H, dur, r, anti,
   const norm = `fps=${FPS},format=yuv420p,setsar=1`;
 
   let filter;
-  if (fills) {
+  const bgBlur = `scale=${Math.round(W / 4)}:${Math.round(H / 4)}:force_original_aspect_ratio=increase,crop=${Math.round(W / 4)}:${Math.round(H / 4)},boxblur=10:2,scale=${W}:${H}`;
+  if (card && !isVideo) {
+    // modelo Vitrine: foto num cartão branco no meio, fundo desfocado da própria foto
+    const S = even(W * 960 / 1080), x0 = Math.round(W * 60 / 1080), y0 = Math.round(W * 480 / 1080);
+    filter = `[0:v]split[a][b];[a]${bgBlur},eq=brightness=-0.22:saturation=1.25[bg];` +
+      `[b]scale=${S}:${S}:force_original_aspect_ratio=decrease,pad=${S}:${S}:(ow-iw)/2:(oh-ih)/2:white,${zoom(S, S)}[fg];` +
+      `[bg][fg]overlay=${x0}:${y0}${color}${grain},${norm}[v]`;
+  } else if (fills) {
     filter = `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},${zoom(W, H)}${color}${grain},${norm}[v]`;
   } else {
     filter = `[0:v]split[a][b];` +
@@ -196,7 +204,8 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
   const r = rng(seed);
   const anti = !!opts.antiPunicao;
   const W = opts.hd ? 1080 : 720, H = opts.hd ? 1920 : 1280;
-  const lead = 0.25, tail = 0.8;
+  const vit = opts.estilo === 'vitrine';
+  const lead = 0.25, tail = vit ? 1.8 : 0.8;
   const total = +(lead + narration.duration + tail).toFixed(3);
   const T = opts.transitions ? 0.35 : 0;
 
@@ -221,7 +230,7 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
       ? ((uses * segDur[i]) + (anti ? between(r, 0, 1.5) : 0)) % Math.max(0.1, meta.duration - segDur[i])
       : 0;
     const out = path.join(workDir, `seg${i}.mp4`);
-    await renderSegment(ffmpeg, { scene, meta, outFile: out, W, H, dur: segDur[i], r, anti, sceneOffset });
+    await renderSegment(ffmpeg, { scene, meta, outFile: out, W, H, dur: segDur[i], r, anti, sceneOffset, card: vit });
     segFiles.push(out);
     onProgress(0.1 + 0.6 * ((i + 1) / n), `Montando cena ${i + 1} de ${n}`);
   }
@@ -230,10 +239,21 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
   const theme = anti ? pick(r, CAPTION_THEMES) : CAPTION_THEMES[0];
   theme.hookBg = opts.hookColor || '#E8175D';
   const assFile = path.join(workDir, 'caps.ass');
-  await fs.writeFile(assFile, buildAss({
-    W, H, words: narration.words, offset: lead, captions: opts.captions !== false,
-    hook: opts.hook, hookEnd: Math.min(3.2, total - 0.2), theme, font: 'Montserrat ExtraBold', total,
-  }));
+  const slotTimes = []; { let acc = 0; for (let i = 0; i < n; i++) { slotTimes.push({ a: acc, b: acc + shown[i], card: scenes[slots[i]].type !== 'video' }); acc += shown[i]; } }
+  let sfxFile = null;
+  if (vit) {
+    const product = opts.product || {};
+    const plan = planVitrine({ words: narration.words, product, placas: opts.placas || [], hook: opts.hook, total, lead });
+    const consultado = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' });
+    await fs.writeFile(assFile, buildVitrineAss({ W, H, words: narration.words, lead, total, product, plan, captions: opts.captions !== false, ctaTexto: opts.ctaEscrita, slots: slotTimes, consultado }));
+    sfxFile = path.join(workDir, 'sfx.wav');
+    await synthSfx(sfxFile, { total, plan, slots: slotTimes });
+  } else {
+    await fs.writeFile(assFile, buildAss({
+      W, H, words: narration.words, offset: lead, captions: opts.captions !== false,
+      hook: opts.hook, hookEnd: Math.min(3.2, total - 0.2), theme, font: 'Montserrat ExtraBold', total,
+    }));
+  }
 
   // Junta cenas
   const args = ['-hide_banner', '-y'];
@@ -242,6 +262,8 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
   const narIdx = n;
   let musIdx = -1;
   if (musicFile) { args.push('-stream_loop', '-1', '-i', musicFile); musIdx = n + 1; }
+  let sfxIdx = -1;
+  if (sfxFile) { args.push('-i', sfxFile); sfxIdx = musIdx >= 0 ? n + 2 : n + 1; }
 
   let fc = '';
   let last = '[0:v]';
@@ -265,13 +287,16 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
 
   const delayMs = Math.round(lead * 1000);
   fc += `[${narIdx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay=${delayMs}|${delayMs},apad[nar];`;
+  const mixIn = ['[nar]'];
   if (musIdx >= 0) {
     const vol = opts.musicVolume ?? 0.13;
     fc += `[${musIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${vol},afade=t=in:d=0.6,afade=t=out:st=${(total - 1.2).toFixed(2)}:d=1.2[mus];`;
-    fc += `[nar][mus]amix=inputs=2:duration=first:normalize=0,atrim=0:${total}[aout]`;
-  } else {
-    fc += `[nar]atrim=0:${total}[aout]`;
+    mixIn.push('[mus]');
   }
+  if (sfxIdx >= 0) { fc += `[${sfxIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.8,apad[sfx];`; mixIn.push('[sfx]'); }
+  fc += mixIn.length > 1
+    ? `${mixIn.join('')}amix=inputs=${mixIn.length}:duration=first:normalize=0,atrim=0:${total}[aout]`
+    : `[nar]atrim=0:${total}[aout]`;
 
   args.push('-filter_complex', fc, '-map', '[vout]', '-map', '[aout]', '-t', String(total),
     '-c:v', 'libx264', '-preset', opts.hd ? 'veryfast' : 'fast', '-crf', String(anti ? Math.round(between(r, 19, 23)) : 20),

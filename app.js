@@ -7,12 +7,15 @@ const state = {
   scenes: S.scenes || [],        // [{type,url,source}]
   selected: S.selected || [],    // urls em ordem
   caption: S.caption || '',
+  whatsapp: S.whatsapp || '',
+  placas: S.placas || [],
+  ctaEscrita: S.ctaEscrita || '',
   quality: S.quality || 'sd',
   tab: 'produto',
   busy: false,
 };
 const save = () => localStorage.setItem('draft', JSON.stringify({
-  product: state.product, scenes: state.scenes, selected: state.selected, caption: state.caption, quality: state.quality,
+  product: state.product, scenes: state.scenes, selected: state.selected, caption: state.caption, whatsapp: state.whatsapp, placas: state.placas, ctaEscrita: state.ctaEscrita, quality: state.quality,
   script: $('#script').value, hook: $('#hook').value, link: $('#link').value,
 }));
 
@@ -150,13 +153,22 @@ $('#upload').addEventListener('change', async (ev) => {
 async function writeScript(prev = '') {
   const btn = $('#regen'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Escrevendo…';
   try {
-    const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, anterior: prev }) });
-    $('#script').value = r.script; $('#hook').value = r.hook; state.caption = r.caption;
+    const recentes = JSON.parse(localStorage.getItem('hookTipos') || '[]');
+    const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, ctaTexto: $('#cta-text').value.trim(), recentes, anterior: prev }) });
+    $('#script').value = r.script; $('#hook').value = r.hook; state.caption = r.caption; state.whatsapp = r.whatsapp || ''; state.placas = r.placas || []; state.ctaEscrita = r.ctaEscrita || '';
+    if (r.hookTipo) localStorage.setItem('hookTipos', JSON.stringify([...recentes, r.hookTipo].slice(-6)));
     updateLen(); save();
   } catch (e) { toast(e.message, 4000); }
   finally { btn.disabled = false; btn.textContent = '↻ Outro roteiro'; }
 }
 $('#regen').addEventListener('click', () => writeScript($('#script').value));
+$('#cta').value = localStorage.getItem('cta') || 'sacolinha';
+$('#estilo').value = localStorage.getItem('estilo') || 'achadinho';
+$('#estilo').addEventListener('change', () => localStorage.setItem('estilo', $('#estilo').value));
+$('#cta-text').value = localStorage.getItem('ctaTexto') || '';
+$('#cta-text').hidden = $('#cta').value !== 'outro';
+$('#cta').addEventListener('change', () => { localStorage.setItem('cta', $('#cta').value); $('#cta-text').hidden = $('#cta').value !== 'outro'; });
+$('#cta-text').addEventListener('input', () => localStorage.setItem('ctaTexto', $('#cta-text').value));
 function updateLen() {
   const w = $('#script').value.trim().split(/\s+/).filter(Boolean).length;
   $('#script-len').textContent = w ? `${w} palavras · ~${Math.round(w / 2.6)}s` : '';
@@ -178,11 +190,12 @@ $('#generate').addEventListener('click', async () => {
   setProgress(0.01, 'Começando…');
   const body = {
     scenes, script, voice: $('#voice').value, product: state.product,
-    caption: buildCaption(),
+    caption: buildCaption(), whatsapp: state.whatsapp,
     opts: {
       hd: state.quality === 'hd', captions: $('#captions').checked, transitions: $('#transitions').checked,
       antiPunicao: $('#anti').checked, music: $('#music').value, hook: $('#hook').value.trim(), hookOn: $('#hook-on').checked,
       speed: Number($('#speed').value),
+      estilo: $('#estilo').value, placas: state.placas, ctaEscrita: state.ctaEscrita,
     },
   };
   let finished = false;
@@ -213,9 +226,7 @@ $('#generate').addEventListener('click', async () => {
 });
 
 function buildCaption() {
-  const c = state.caption || '';
-  const link = state.product?.offerLink;
-  return link && !c.includes(link) ? `${c}\n\n🛒 ${link}`.trim() : c;
+  return state.caption || '';
 }
 
 function setProgress(p, msg) {
@@ -232,6 +243,7 @@ function showResult(v) {
       <button class="btn primary wide" data-a="save">Salvar na galeria</button>
       <button class="btn ghost" data-a="share">Compartilhar</button>
       <button class="btn ghost" data-a="copy">Copiar legenda</button>
+      ${v.whatsapp ? '<button class="btn ghost" data-a="zap">Copiar WhatsApp</button>' : ''}
     </div>
     ${v.caption ? `<div class="caption-box">${esc(v.caption)}</div>` : ''}
     <button class="btn ghost" data-a="again">Gerar outra versão</button>`;
@@ -254,6 +266,7 @@ function bindActs(root, v) {
   root.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', async () => {
     const a = b.dataset.a;
     if (a === 'copy') { await copy(v.caption || v.offerLink || ''); return toast('Legenda copiada'); }
+    if (a === 'zap') { await copy(v.whatsapp || ''); return toast('Texto do WhatsApp copiado'); }
     if (a === 'del') {
       if (!confirm('Apagar este vídeo?')) return;
       try { await api('/api/videos?id=' + encodeURIComponent(v.id), { method: 'DELETE' }); toast('Apagado'); loadVideos(); } catch (e) { toast(e.message); }
@@ -304,7 +317,7 @@ async function loadVideos() {
         <div class="info"><div class="t">${esc(v.title)}</div>
         <div class="d">${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${v.sizeMB} MB</div>
         <div class="acts"><button class="btn primary" data-a="save">Salvar na galeria</button><button class="btn ghost" data-a="share">Compartilhar</button>
-        <button class="btn ghost" data-a="copy">Copiar legenda</button><button class="btn ghost danger" data-a="del">Apagar</button></div></div>`;
+        <button class="btn ghost" data-a="copy">Copiar legenda</button>${v.whatsapp ? '<button class="btn ghost" data-a="zap">Copiar WhatsApp</button>' : ''}<button class="btn ghost danger" data-a="del">Apagar</button></div></div>`;
       bindActs(el, v);
       box.appendChild(el);
     }

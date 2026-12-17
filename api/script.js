@@ -1,41 +1,61 @@
 import { checkPin, readJson, aiText } from './_lib/common.js';
+import { pickHooks, BANIDOS, CTAS, HOOKS } from './_lib/hooks.js';
 
-const SYSTEM = `Você escreve roteiros curtos de vídeo de "achadinho da Shopee" para a Thamirys, uma criadora brasileira que narra os vídeos com a própria voz.
-Regras:
-- Português do Brasil, tom de amiga animada e natural, primeira pessoa no feminino.
-- Frases curtas, fáceis de falar em voz alta. Nada de emojis, hashtags, asteriscos ou marcações no roteiro.
-- Comece com um gancho forte nos primeiros 2 segundos (pergunta ou surpresa).
-- Fale de 2 ou 3 benefícios concretos que aparecem no nome/dados do produto. Não invente especificações, medidas ou promessas que não estejam nos dados.
-- Se houver preço, diga em palavras naturais (ex.: "menos de setenta reais"). Se não houver, não cite preço.
-- Termine com chamada para ação: o link está no carrinho / na bio / nos comentários (use a opção pedida).
-- Tamanho: entre 55 e 85 palavras (cerca de 25 a 35 segundos falando).
-Responda SOMENTE com JSON válido: {"gancho": "texto de 2 a 5 palavras para aparecer escrito no topo do vídeo", "roteiro": "texto completo da narração", "legenda": "legenda para postar com 1 ou 2 emojis, 3 a 5 hashtags e a frase do link"}`;
+const SYSTEM = `Você é a roteirista dos vídeos de achadinhos da Shopee da Thamirys, criadora brasileira que narra com a própria voz.
+Regras da fala:
+- Português do Brasil, primeira pessoa no feminino, tom de amiga contando uma descoberta. Frases curtas, fáceis de falar.
+- Sem emojis, hashtags, asteriscos ou marcações na fala. Números por extenso ("quatro vírgula oito", "menos de setenta reais").
+- A PRIMEIRA frase é o gancho. Use o TIPO de gancho indicado e adapte um dos exemplos ao produto (pode reescrever, mas mantenha a ideia). Nunca comece com "gente, olha o que eu achei" nem variações disso.
+- Depois do gancho: 2 ou 3 benefícios concretos que estejam nos dados do produto. Não invente medidas, especificações ou promessas. Sem urgência falsa ("últimas unidades", "só hoje").
+- Prova social só com os números dados (nota, vendidos). Preço só se vier nos dados.
+- Feche com a chamada para ação pedida, com essas palavras ou bem parecidas.
+- Tamanho: entre 50 e 80 palavras.
+Legenda da Shopee Vídeo: 1ª linha com o nome do produto nas palavras que o comprador digita na busca (até 90 caracteres), 2ª linha com 1 benefício + 1 emoji, 3ª linha a chamada para ação, 4ª linha de 3 a 5 hashtags (#achadinhos #shopee e as do tipo de produto). Sem link (a Shopee liga o produto sozinha).
+Texto de WhatsApp: formatação do WhatsApp (*negrito* com um asterisco, ~riscado~), emojis com moderação: 1ª linha emoji + *nome curto*; linha vazia; 2 linhas "✅ benefício"; se houver nota/vendidos, "⭐ Nota X · +N vendidos"; linha vazia; "💰 *R$ X*" se houver preço; NÃO escreva o link (o app coloca).
+Letreiros (para o modelo Vitrine): 2 ou 3 benefícios em letras grandes. Cada um: "na_palavra" = UMA palavra copiada exatamente do roteiro (onde o letreiro entra, na ordem da fala, sem repetir), "l1" = linha de cima até 18 caracteres, "l2" = destaque até 14 caracteres. Não use preço, nota nem vendidos (já têm selo próprio).
+Responda SOMENTE com JSON válido:
+{"gancho_tipo":"tipo usado","gancho":"texto de 2 a 5 palavras para aparecer escrito no topo","roteiro":"fala completa","legenda_shopee":"...","whatsapp":"...","placas":[{"na_palavra":"...","l1":"...","l2":"..."}]}`;
+
+const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
 export default async function handler(req, res) {
   if (!(await checkPin(req, res))) return;
   try {
-    const { product = {}, cta = 'carrinho', estilo = '', anterior = '' } = await readJson(req);
+    const { product = {}, cta = 'sacolinha', ctaTexto = '', recentes = [], anterior = '', estilo = '' } = await readJson(req);
+    const c = CTAS[cta] || { fala: ctaTexto || CTAS.sacolinha.fala, escrita: (ctaTexto || '').toUpperCase().slice(0, 30) };
+    const opcoes = pickHooks(Array.isArray(recentes) ? recentes.slice(-4) : []);
     const dados = {
       nome: product.name, loja: product.shopName,
-      preco: product.price ? `R$ ${product.price.toFixed(2).replace('.', ',')}` : null,
+      preco: product.price ? (product.priceMax > product.price ? `a partir de ${brl(product.price)}` : brl(product.price)) : null,
       desconto: product.discount ? `${product.discount}%` : null,
-      vendidos: product.sales || null, nota: product.rating || null,
+      vendidos: product.sales || null, nota: product.rating ? Number(product.rating).toFixed(1) : null,
     };
-    const prompt = `Dados do produto: ${JSON.stringify(dados)}
-Chamada para ação: link ${cta === 'bio' ? 'na bio' : cta === 'comentarios' ? 'nos comentários' : 'no carrinho amarelo / carrinho do vídeo'}.
+    const prompt = `Dados do produto (os únicos fatos que você pode usar): ${JSON.stringify(dados)}
+Tipos de gancho para escolher UM (com exemplos): ${JSON.stringify(opcoes)}
+Chamada para ação: "${c.fala}".
 ${estilo ? `Estilo pedido: ${estilo}.` : ''}
-${anterior ? `Escreva uma versão DIFERENTE desta (outro gancho e outra ordem): ${anterior}` : ''}`;
+${anterior ? `Escreva uma versão DIFERENTE desta, com outro gancho: ${anterior}` : ''}`;
     let j;
     try {
       const txt = await aiText({ system: SYSTEM, prompt });
       const m = txt.match(/\{[\s\S]*\}/);
       j = JSON.parse(m ? m[0] : txt);
       if (!j.roteiro) throw new Error('vazio');
+      const ini = j.roteiro.toLowerCase().slice(0, 40);
+      if (BANIDOS.some((b) => ini.includes(b))) throw new Error('gancho proibido');
     } catch (e) {
       console.log('IA falhou, usando modelo pronto:', e.message);
-      j = modelo(product, cta, !!anterior);
+      j = modelo(product, c, opcoes[0]);
     }
-    res.json({ hook: j.gancho || '', script: j.roteiro || '', caption: j.legenda || '' });
+    const link = product.offerLink || '';
+    const whatsapp = [String(j.whatsapp || '').replace(/https?:\/\/\S+/g, '').trim(),
+      dados.preco ? '_preço visto em ' + new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) + ', pode mudar_' : '',
+      link ? `👉 Compre aqui: ${link}` : ''].filter(Boolean).join('\n\n');
+    res.json({
+      hook: j.gancho || '', hookTipo: j.gancho_tipo || opcoes[0].tipo, script: j.roteiro || '',
+      caption: String(j.legenda_shopee || '').trim(), whatsapp, ctaEscrita: c.escrita,
+      placas: Array.isArray(j.placas) ? j.placas.filter((x) => x && x.na_palavra && x.l2).slice(0, 4) : [],
+    });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Não consegui escrever o roteiro agora: ' + e.message });
@@ -43,16 +63,16 @@ ${anterior ? `Escreva uma versão DIFERENTE desta (outro gancho e outra ordem): 
 }
 
 // Roteiro de reserva quando a IA não responde
-function modelo(p, cta, outra) {
-  const nome = String(p.name || 'esse achadinho').split(/[,|\-–]/)[0].trim().split(' ').slice(0, 7).join(' ');
-  const onde = cta === 'bio' ? 'na bio' : cta === 'comentarios' ? 'nos comentários' : 'no carrinho';
-  const preco = p.price ? ` E o melhor: tá saindo por menos de ${Math.ceil(p.price)} reais.` : '';
-  const prova = p.sales > 100 ? ` Já são mais de ${Number(p.sales).toLocaleString('pt-BR')} vendidos, e a avaliação é ótima.` : '';
-  const ganchos = ['Gente, olha o que eu achei na Shopee!', 'Para tudo que eu preciso te mostrar isso!', 'Esse achadinho me surpreendeu demais!'];
-  const g = ganchos[outra ? Math.floor(Math.random() * 3) : 0];
+export function modelo(p, c, op) {
+  const nome = String(p.name || 'esse produto').split(/[,|\-–]/)[0].trim().split(' ').slice(0, 6).join(' ');
+  const simples = [...op.exemplos, ...Object.values(HOOKS).flat().sort(() => Math.random() - 0.5)].filter((h) => !/\{(?!p\})/.test(h));
+  const g = simples[0].replace(/\{p\}/g, nome.split(' ').slice(0, 3).join(' ').toLowerCase());
+  const preco = p.price ? ` E tá saindo por menos de ${Math.ceil(p.price)} reais.` : '';
+  const prova = p.sales > 100 ? ` Já são mais de ${Number(p.sales).toLocaleString('pt-BR')} vendidos.` : '';
   return {
-    gancho: outra ? 'Olha isso!' : 'Achadinho Shopee',
-    roteiro: `${g} É ${nome}. Eu fiquei apaixonada, porque é bonito, prático e resolve a vida no dia a dia.${prova}${preco} Corre que o link tá ${onde}, antes que acabe!`,
-    legenda: `Achadinho da Shopee que vale a pena 🛍️✨ Link ${onde}! #achadinhos #shopee #achadosdashopee #comprinhas`,
+    gancho_tipo: op.tipo, gancho: nome.split(' ').slice(0, 3).join(' ').toUpperCase(),
+    roteiro: `${g} É ${nome}: bonito, prático e facilita demais o dia a dia.${prova}${preco} Se quiser o seu, ${c.fala}!`,
+    legenda_shopee: `${nome}\nFacilita o dia a dia ✨\n${c.escrita}\n#achadinhos #shopee #achadosdashopee #comprinhas`,
+    whatsapp: `🛍️ *${nome}*\n\n✅ Prático no dia a dia${p.rating ? `\n⭐ Nota ${Number(p.rating).toFixed(1)}${p.sales ? ` · +${Number(p.sales).toLocaleString('pt-BR')} vendidos` : ''}` : ''}${p.price ? `\n\n💰 *${brl(p.price)}*` : ''}`,
   };
 }
