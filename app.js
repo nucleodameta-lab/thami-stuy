@@ -167,6 +167,8 @@ $('#cta').value = localStorage.getItem('cta') || 'sacolinha';
 // Vitrine Shopee é o padrão (é o modelo do vídeo do fone que ela aprovou)
 $('#estilo').value = localStorage.getItem('estilo2') || 'vitrine';
 $('#estilo').addEventListener('change', () => localStorage.setItem('estilo2', $('#estilo').value));
+$('#ugc-letreiros').checked = localStorage.getItem('ugcLetreiros') === '1';
+$('#ugc-letreiros').addEventListener('change', () => localStorage.setItem('ugcLetreiros', $('#ugc-letreiros').checked ? '1' : '0'));
 $('#cta-text').value = localStorage.getItem('ctaTexto') || '';
 $('#cta-text').hidden = $('#cta').value !== 'outro';
 $('#cta').addEventListener('change', () => { localStorage.setItem('cta', $('#cta').value); $('#cta-text').hidden = $('#cta').value !== 'outro'; });
@@ -366,6 +368,7 @@ function paintTipo() {
   const u = ugc.tipo === 'ugc';
   $('#ugc-box').hidden = !u; $('#cenas-card').hidden = u; $('#hook-field').hidden = u; $('#ugc-script-hint').hidden = !u;
   $$('.cenas-only').forEach((e) => { e.hidden = u; });
+  $$('.ugc-only').forEach((e) => { e.hidden = !u; });
   $('#tipo-hint').textContent = u ? 'Você (ou um avatar) segurando o produto e falando na câmera, com a sua voz. Usa créditos do FlowBooster (~24 por cena de 8 s).' : 'Fotos e vídeos do anúncio com a sua voz narrando.';
   if (!state.busy) $('#generate').textContent = u ? (ugc.job?.fase === 'clipes' || ugc.job?.fase === 'montar' ? 'Continuar vídeo UGC' : 'Gerar foto inicial') : 'Gerar vídeo';
   if (u) loadUgc();
@@ -530,7 +533,9 @@ async function ugcEsperarClipes() {
 async function ugcMontar(clipes) {
   setProgress(0.66, 'Colocando a sua voz e juntando');
   const body = { acao: 'montar', clipes, falas: ugc.job.falas, voice: $('#voice').value, music: $('#music').value, hd: state.quality === 'hd',
-    title: state.product?.name, caption: buildCaption(), whatsapp: state.whatsapp, offerLink: state.product?.offerLink };
+    title: state.product?.name, caption: buildCaption(), whatsapp: state.whatsapp, offerLink: state.product?.offerLink,
+    letreiros: $('#ugc-letreiros').checked, hook: $('#hook').value, placas: state.placas, ctaEscrita: state.ctaEscrita,
+    product: { price: state.product?.price, priceMax: state.product?.priceMax, rating: state.product?.rating, sales: state.product?.sales } };
   const r = await fetch('/api/ugc', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app-pin': state.pin }, body: JSON.stringify(body) });
   if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).error || `Erro ${r.status}`);
   const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', fim = false;

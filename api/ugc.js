@@ -13,6 +13,9 @@ import { startImagePrompt, clipPrompt, listaModelos } from './_lib/ugc-prompts.j
 import { getFfmpeg } from './_lib/ffmpeg.js';
 import { musicUrl, MUSIC_NAMES } from './_lib/music.js';
 import { probe, MASTER } from './_lib/render.js';
+import { planVitrine, buildVitrineAss, synthSfx } from './_lib/vitrine.js';
+
+const FONTS = path.join(process.cwd(), 'api', '_assets', 'fonts');
 import { spawn } from 'node:child_process';
 
 export const config = { maxDuration: 300 };
@@ -44,6 +47,32 @@ async function asDataUrl(url) {
   }
   return `data:${type};base64,${buf.toString('base64')}`;
 }
+// onde a fala começa e termina dentro do clipe (para a legenda palavra a palavra)
+export function falaJanela(bin, file, dur) {
+  return new Promise((resolve) => {
+    const p = spawn(bin, ['-hide_banner', '-i', file, '-af', 'silencedetect=n=-32dB:d=0.3', '-vn', '-f', 'null', '-']); let err = '';
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', () => resolve([0.3, dur - 0.3]));
+    p.on('close', () => {
+      const ini = [...err.matchAll(/silence_start: ([\d.]+)/g)].map((m) => +m[1]);
+      const fim = [...err.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+      let a = 0, b = dur;
+      if (ini.length && ini[0] < 0.15 && fim.length) a = fim[0];
+      const ult = ini[ini.length - 1];
+      if (ult != null && ult > a + 1 && (fim.length < ini.length || fim[fim.length - 1] > dur - 0.2)) b = ult;
+      if (b - a < 1) { a = 0.3; b = dur - 0.3; }
+      resolve([a, b]);
+    });
+  });
+}
+export function palavras(fala, a, b, off) {
+  const ws = String(fala || '').trim().split(/\s+/).filter(Boolean);
+  const peso = ws.map((w) => w.length + 2), tot = peso.reduce((x, y) => x + y, 0) || 1;
+  let t = a; const out = [];
+  ws.forEach((w, i) => { const d = (b - a) * peso[i] / tot; out.push({ text: w, start: off + t, end: off + t + d * 0.92 }); t += d; });
+  return out;
+}
+
 function run(bin, args) {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args); let err = '';
@@ -119,7 +148,8 @@ async function montar(b, progress) {
       await run(ffmpeg, ['-hide_banner', '-y', '-i', clip, ...ain,
         '-filter_complex', `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=30,format=yuv420p,setsar=1[v];[${amap}]aresample=44100,aformat=channel_layouts=stereo,apad[a]`,
         '-map', '[v]', '-map', '[a]', '-t', String(meta.duration || 8), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-c:a', 'aac', '-b:a', '160k', out]);
-      parts.push({ file: out, dur: meta.duration || 8 });
+      const dur = meta.duration || 8;
+      parts.push({ file: out, dur, janela: b.letreiros ? await falaJanela(ffmpeg, out, dur) : null });
     }
     progress(0.72, 'Juntando as cenas');
     const total = parts.reduce((s, p) => s + p.dur, 0);
@@ -135,10 +165,31 @@ async function montar(b, progress) {
     parts.forEach((p) => args.push('-i', p.file));
     if (musicFile) args.push('-stream_loop', '-1', '-i', musicFile);
     const n = parts.length;
-    let fc = parts.map((_, i) => `[${i}:v][${i}:a]`).join('') + `concat=n=${n}:v=1:a=1[v][a0];`;
-    fc += musicFile
-      ? `[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08,afade=t=out:st=${(total - 1).toFixed(2)}:d=1[m];[a0][m]amix=inputs=2:duration=first:normalize=0,${MASTER}[a]`
-      : `[a0]anull[a0b];[a0b]${MASTER}[a]`;
+    // Letreiros, legenda palavra a palavra, selos e CTA por cima (opcional, igual ao modelo Vitrine)
+    let sfxIdx = -1, overlay = '';
+    if (b.letreiros) {
+      const falas = (b.falas || []).map(String);
+      const words = []; let off = 0;
+      parts.forEach((p, i) => { if (falas[i] && p.janela) words.push(...palavras(falas[i], p.janela[0], p.janela[1], off)); off += p.dur; });
+      if (words.length) {
+        const pr = b.product || {};
+        const product = { price: +pr.price || null, priceMax: +pr.priceMax || null, rating: +pr.rating || null, sales: +pr.sales || null };
+        const plan = planVitrine({ words, product, placas: Array.isArray(b.placas) ? b.placas.slice(0, 4) : [], hook: b.hook || null, total, lead: 0 });
+        const consultado = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' });
+        const assFile = path.join(work, 'caps.ass');
+        await fs.writeFile(assFile, buildVitrineAss({ W, H, words, lead: 0, total, product, plan, captions: true, ctaTexto: b.ctaEscrita, slots: [{ a: 0, b: total, card: false }], consultado }));
+        const sfx = path.join(work, 'sfx.wav');
+        await synthSfx(sfx, { total, plan, slots: [{ a: 0, b: total, card: false }] });
+        args.push('-i', sfx); sfxIdx = n + (musicFile ? 1 : 0);
+        const esc = (x) => x.replace(/\\/g, '/').replace(/:/g, '\\:');
+        overlay = `[vc]subtitles='${esc(assFile)}':fontsdir='${esc(FONTS)}',format=yuv420p[v];`;
+      }
+    }
+    let fc = parts.map((_, i) => `[${i}:v][${i}:a]`).join('') + `concat=n=${n}:v=1:a=1[${overlay ? 'vc' : 'v'}][a0];` + overlay;
+    const mix = ['[a0]'];
+    if (musicFile) { fc += `[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08,afade=t=out:st=${(total - 1).toFixed(2)}:d=1[m];`; mix.push('[m]'); }
+    if (sfxIdx >= 0) { fc += `[${sfxIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.7,apad[sx];`; mix.push('[sx]'); }
+    fc += mix.length > 1 ? `${mix.join('')}amix=inputs=${mix.length}:duration=first:normalize=0,${MASTER}[a]` : `[a0]${MASTER}[a]`;
     const final = path.join(work, 'final.mp4');
     args.push('-filter_complex', fc, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-metadata', `comment=${id}`, final);
