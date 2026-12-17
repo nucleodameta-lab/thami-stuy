@@ -71,6 +71,8 @@ export function extractIds(text) {
   const pats = [
     /[-.]i\.(\d{3,})\.(\d{3,})/,
     /\/product\/(\d{3,})\/(\d{3,})/,
+    /shopee\.com\.br\/(?:[a-z_-]+\/)?(?:opaanlp|product|universal-link\/product)\/(\d{3,})\/(\d{3,})/i,
+    /\/opaanlp\/(\d{3,})\/(\d{3,})/,
     /[?&]shopid=(\d+)[^#]*?[?&]itemid=(\d+)/i,
     /shop_?id["'=:\s]+(\d{3,})[\s\S]{0,80}?item_?id["'=:\s]+(\d{3,})/i,
   ];
