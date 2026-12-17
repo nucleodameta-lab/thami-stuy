@@ -236,6 +236,14 @@ function setProgress(p, msg) {
   $('#progress-msg').textContent = msg + (p > 0 && p < 1 ? ` (${Math.round(p * 100)}%)` : '');
 }
 
+const GUIA_SHOPEE = `<details class="guia"><summary>Como postar no Shopee Vídeo</summary><ol>
+  <li>Toque em <b>Salvar na galeria</b> e escolha <b>Salvar vídeo</b>. A legenda já fica copiada.</li>
+  <li>Abra o app da Shopee, vá na aba <b>Vídeo</b> e toque na câmera (＋) › <b>Galeria</b>. Escolha o vídeo.</li>
+  <li>Toque em <b>Adicionar produto</b> e escolha este produto (é assim que a comissão é ligada ao vídeo).</li>
+  <li>Na descrição, toque e segure › <b>Colar</b>. Confira as hashtags.</li>
+  <li>Toque em <b>Postar</b>. Para WhatsApp, use <b>Copiar WhatsApp</b> e mande o vídeo junto.</li>
+</ol></details>`;
+
 function showResult(v) {
   $('#progress-card').hidden = true;
   const el = $('#result'); el.hidden = false;
@@ -248,6 +256,7 @@ function showResult(v) {
       ${v.whatsapp ? '<button class="btn ghost" data-a="zap">Copiar WhatsApp</button>' : ''}
     </div>
     ${v.caption ? `<div class="caption-box">${esc(v.caption)}</div>` : ''}
+    ${GUIA_SHOPEE}
     <button class="btn ghost" data-a="again">Gerar outra versão</button>`;
   bindActs(el, v);
   el.querySelector('[data-a=again]').addEventListener('click', () => $('#generate').click());
@@ -278,7 +287,7 @@ function bindActs(root, v) {
     if (a === 'save' || a === 'share') {
       const f = files.get(v.video);
       if (f instanceof File) {
-        if (a === 'share' && v.caption) copy(v.caption).catch(() => {});
+        if (v.caption) copy(v.caption).then(() => toast(a === 'save' ? 'Legenda copiada também: é só colar na Shopee' : 'Legenda copiada')).catch(() => {});
         try {
           if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] });
           else downloadLink(v);
@@ -311,7 +320,7 @@ async function loadVideos() {
   try {
     const { videos } = await api('/api/videos');
     if (!videos.length) { box.innerHTML = '<p class="empty">Nenhum vídeo ainda. Crie o primeiro! ✨</p>'; return; }
-    box.innerHTML = '';
+    box.innerHTML = GUIA_SHOPEE;
     for (const v of videos) {
       const d = new Date(v.createdAt);
       const el = document.createElement('div'); el.className = 'vcard';

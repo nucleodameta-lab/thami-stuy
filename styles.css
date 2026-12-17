@@ -100,3 +100,7 @@ textarea{resize:vertical;line-height:1.45}
 .meu-modelo input,.meu-modelo textarea{margin-top:8px}.meu-modelo .btn{margin-top:8px}
 .start-img{width:100%;border-radius:14px;aspect-ratio:9/16;object-fit:cover;background:#000;display:block;margin:0 auto 12px;max-height:60vh}
 [hidden]{display:none!important}
+.guia{margin-top:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+.guia summary{font-weight:700;cursor:pointer;color:var(--a1)}
+.guia ol{margin:8px 0 0;padding-left:20px;line-height:1.45}.guia li{margin:4px 0}
+#videos>.guia{margin:0 0 12px}
