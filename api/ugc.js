@@ -12,7 +12,7 @@ import { flow, flowState, sts } from './_lib/flow.js';
 import { startImagePrompt, clipPrompt, listaModelos } from './_lib/ugc-prompts.js';
 import { getFfmpeg } from './_lib/ffmpeg.js';
 import { musicUrl, MUSIC_NAMES } from './_lib/music.js';
-import { probe } from './_lib/render.js';
+import { probe, MASTER } from './_lib/render.js';
 import { spawn } from 'node:child_process';
 
 export const config = { maxDuration: 300 };
@@ -137,8 +137,8 @@ async function montar(b, progress) {
     const n = parts.length;
     let fc = parts.map((_, i) => `[${i}:v][${i}:a]`).join('') + `concat=n=${n}:v=1:a=1[v][a0];`;
     fc += musicFile
-      ? `[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08,afade=t=out:st=${(total - 1).toFixed(2)}:d=1[m];[a0][m]amix=inputs=2:duration=first:normalize=0[a]`
-      : `[a0]anull[a]`;
+      ? `[${n}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08,afade=t=out:st=${(total - 1).toFixed(2)}:d=1[m];[a0][m]amix=inputs=2:duration=first:normalize=0,${MASTER}[a]`
+      : `[a0]anull[a0b];[a0b]${MASTER}[a]`;
     const final = path.join(work, 'final.mp4');
     args.push('-filter_complex', fc, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-metadata', `comment=${id}`, final);

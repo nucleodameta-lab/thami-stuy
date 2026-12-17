@@ -125,14 +125,15 @@ export function buildAss({ W, H, words, offset, captions, hook, hookEnd, theme, 
 
 // ---------- Cenas ----------
 // Planeja quantas fatias de tempo e qual cena vai em cada uma.
-export function planSlots(scenes, total, r, { shuffle }) {
+export function planSlots(scenes, total, r, opts = {}) {
+  const { shuffle } = opts;
   let order = scenes.map((_, i) => i);
   if (shuffle && order.length > 2) {
     const rest = order.slice(1);
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
     order = [order[0], ...rest];
   }
-  const target = shuffle ? between(r, 2.6, 3.4) : 3.0;
+  const target = opts.target || (shuffle ? between(r, 2.6, 3.4) : 3.0);
   let k = Math.max(1, Math.round(total / target));
   k = Math.max(k, Math.min(order.length, Math.ceil(total / 4.5)));
   k = Math.min(k, Math.max(1, Math.floor(total / 1.6)));
@@ -140,6 +141,9 @@ export function planSlots(scenes, total, r, { shuffle }) {
   for (let i = 0; i < k; i++) slots.push(order[i % order.length]);
   return slots;
 }
+
+// volume de rede social (-14 LUFS), igual ao vídeo do fone
+export const MASTER = 'loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.79,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo';
 
 const XFADES = ['fade', 'smoothleft', 'smoothright', 'smoothup', 'slideleft', 'slideup', 'circleopen', 'wiperight', 'zoomin', 'fadewhite', 'radial', 'hlslice'];
 
@@ -207,12 +211,13 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
   const vit = opts.estilo === 'vitrine';
   const lead = 0.25, tail = vit ? 1.8 : 0.8;
   const total = +(lead + narration.duration + tail).toFixed(3);
-  const T = opts.transitions ? 0.35 : 0;
+  // Vitrine: cortes secos no ritmo da fala (o flash laranja do letreiro faz a transição), como na skill
+  const T = opts.transitions && !vit ? 0.35 : 0;
 
   const metas = [];
   for (const s of scenes) metas.push(await probe(ffmpeg, s.path));
 
-  const slots = planSlots(scenes, total, r, { shuffle: anti });
+  const slots = planSlots(scenes, total, r, { shuffle: anti, target: vit ? 2.1 : undefined });
   const n = slots.length;
   // durações: base igual, com pequena variação no modo anti-punição
   let weights = slots.map(() => (anti ? between(r, 0.85, 1.15) : 1));
@@ -286,7 +291,8 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
   fc += `[vj]subtitles='${assPath}':fontsdir='${fontsPath}',format=yuv420p[vout];`;
 
   const delayMs = Math.round(lead * 1000);
-  fc += `[${narIdx}:a]aresample=44100,aformat=channel_layouts=stereo,adelay=${delayMs}|${delayMs},apad[nar];`;
+  // voz comprimida (mais presença), como na skill
+  fc += `[${narIdx}:a]aresample=44100,aformat=channel_layouts=stereo,acompressor=threshold=-18dB:ratio=3:attack=5:release=80,adelay=${delayMs}|${delayMs},apad[nar];`;
   const mixIn = ['[nar]'];
   if (musIdx >= 0) {
     const vol = opts.musicVolume ?? 0.13;
@@ -295,8 +301,8 @@ export async function renderVideo({ ffmpeg, fontsDir, musicFile, workDir, scenes
   }
   if (sfxIdx >= 0) { fc += `[${sfxIdx}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.8,apad[sfx];`; mixIn.push('[sfx]'); }
   fc += mixIn.length > 1
-    ? `${mixIn.join('')}amix=inputs=${mixIn.length}:duration=first:normalize=0,atrim=0:${total}[aout]`
-    : `[nar]atrim=0:${total}[aout]`;
+    ? `${mixIn.join('')}amix=inputs=${mixIn.length}:duration=first:normalize=0,atrim=0:${total},${MASTER}[aout]`
+    : `[nar]atrim=0:${total},${MASTER}[aout]`;
 
   args.push('-filter_complex', fc, '-map', '[vout]', '-map', '[aout]', '-t', String(total),
     '-c:v', 'libx264', '-preset', opts.hd ? 'veryfast' : 'fast', '-crf', String(anti ? Math.round(between(r, 19, 23)) : 20),
