@@ -6,7 +6,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { put } from './_lib/blob.js';
 import { waitUntil } from '@vercel/functions';
-import ffmpegStatic from 'ffmpeg-static';
+import { getFfmpeg } from './_lib/ffmpeg.js';
 import { checkPin, readJson, tts, BROWSER_UA } from './_lib/common.js';
 import { renderVideo, wordsFromAlignment, probe } from './_lib/render.js';
 import { musicUrl, MUSIC_NAMES } from './_lib/music.js';
@@ -30,11 +30,14 @@ async function job(body, progress) {
     if (!script || script.trim().length < 10) throw new Error('O roteiro está vazio');
     if (!scenes.length) throw new Error('Escolha pelo menos uma cena');
 
+    progress(0.02, 'Preparando o motor de vídeo');
+    const ffmpegReady = getFfmpeg();
+    ffmpegReady.catch(() => {});
     progress(0.03, 'Gravando a narração');
     const { audio, alignment } = await tts({ text: script.trim(), voice, speed: opts.speed || 1.05 });
     const narPath = path.join(work, 'nar.mp3');
     await fs.writeFile(narPath, audio);
-    const ffmpeg = ffmpegStatic;
+    const ffmpeg = await ffmpegReady;
     const narMeta = await probe(ffmpeg, narPath);
     const words = wordsFromAlignment(alignment);
     const narDur = narMeta.duration || (words.at(-1)?.end ?? 10);
