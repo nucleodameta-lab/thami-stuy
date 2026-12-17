@@ -72,11 +72,15 @@
         <div class="row gap">
           <button id="regen" class="btn ghost small">↻ Outro roteiro</button>
           <select id="cta" class="small-select">
+            <option value="sacolinha">Sacolinha laranja</option>
             <option value="carrinho">Link no carrinho</option>
+            <option value="embaixo">Link aqui embaixo</option>
             <option value="bio">Link na bio</option>
-            <option value="comentarios">Link nos comentários</option>
+            <option value="comentarios">Comenta "EU QUERO"</option>
+            <option value="outro">Escrever o meu</option>
           </select>
         </div>
+        <input id="cta-text" maxlength="80" placeholder="Sua chamada, ex.: corre no link do perfil" hidden>
         <label class="field"><span>Gancho escrito no topo</span>
           <div class="row gap"><input id="hook" maxlength="40" placeholder="Ex.: ACHEI NA SHOPEE"><label class="switch"><input type="checkbox" id="hook-on" checked><i></i></label></div>
         </label>

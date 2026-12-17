@@ -26,7 +26,7 @@ async function job(body, progress) {
   const id = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + crypto.randomBytes(5).toString('hex');
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'vid-'));
   try {
-    const { scenes = [], script, voice = 'clone', opts = {}, product = {}, caption = '' } = body;
+    const { scenes = [], script, voice = 'clone', opts = {}, product = {}, caption = '', whatsapp = '' } = body;
     if (!script || script.trim().length < 10) throw new Error('O roteiro está vazio');
     if (!scenes.length) throw new Error('Escolha pelo menos uma cena');
 
@@ -75,7 +75,7 @@ async function job(body, progress) {
     ]);
     const meta = {
       id, createdAt: new Date().toISOString(), title: product.name || 'Vídeo', video: v.url, thumb: t.url,
-      duration: result.duration, hd: !!opts.hd, caption, offerLink: product.offerLink || '', script,
+      duration: result.duration, hd: !!opts.hd, caption, whatsapp: String(whatsapp).slice(0, 2000), offerLink: product.offerLink || '', script,
       sizeMB: +((await fs.stat(result.file)).size / 1048576).toFixed(1),
     };
     await put(`meta/${id}.json`, JSON.stringify(meta), { access: 'public', contentType: 'application/json', addRandomSuffix: true });
