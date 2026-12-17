@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { put } from '@vercel/blob';
+import { put } from './_lib/blob.js';
 import { waitUntil } from '@vercel/functions';
 import ffmpegStatic from 'ffmpeg-static';
 import { checkPin, readJson, tts, BROWSER_UA } from './_lib/common.js';
@@ -80,7 +80,7 @@ async function job(body, progress) {
 }
 
 export default async function handler(req, res) {
-  if (!checkPin(req, res)) return;
+  if (!(await checkPin(req, res))) return;
   if (req.method !== 'POST') return res.status(405).end();
   const body = await readJson(req);
   res.setHeader('content-type', 'application/x-ndjson; charset=utf-8');

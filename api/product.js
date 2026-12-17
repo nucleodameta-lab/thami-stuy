@@ -3,7 +3,7 @@ import { checkPin, readJson, resolveShopeeLink, shopeeAffiliate, shopeeMedia } f
 const FIELDS = 'itemId shopId productName price priceMin priceMax priceDiscountRate sales ratingStar commission commissionRate productLink offerLink imageUrl shopName';
 
 export default async function handler(req, res) {
-  if (!checkPin(req, res)) return;
+  if (!(await checkPin(req, res))) return;
   try {
     if (req.method === 'GET' && req.query.introspect) {
       const d = await shopeeAffiliate('{__type(name:"ProductOfferV2"){fields{name type{name kind ofType{name}}}}}');

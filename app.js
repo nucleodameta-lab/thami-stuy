@@ -130,12 +130,14 @@ $('#upload').addEventListener('change', async (ev) => {
   const files = [...ev.target.files];
   ev.target.value = '';
   if (!files.length) return;
-  const { upload } = await import('https://esm.sh/@vercel/blob@2.0.0/client');
   for (const [k, f] of files.entries()) {
     toast(`Enviando ${k + 1} de ${files.length}…`, 60000);
     try {
       const ext = (f.name.split('.').pop() || (f.type.startsWith('video') ? 'mp4' : 'jpg')).toLowerCase();
-      const b = await upload(`cenas/${Date.now()}.${ext}`, f, { access: 'public', handleUploadUrl: '/api/upload', clientPayload: state.pin, multipart: f.size > 20e6 });
+      const dest = await api('/api/upload', { method: 'POST', body: JSON.stringify({ ext }) });
+      const up = await fetch(dest.signedUrl, { method: 'PUT', headers: { 'content-type': f.type || 'application/octet-stream', 'x-upsert': 'true' }, body: f });
+      if (!up.ok) throw new Error('envio falhou (' + up.status + ')');
+      const b = { url: dest.url };
       const sc = { type: f.type.startsWith('video') ? 'video' : 'image', url: b.url, source: 'minhas' };
       state.scenes.push(sc); state.selected.push(sc.url);
       renderScenes(); save();

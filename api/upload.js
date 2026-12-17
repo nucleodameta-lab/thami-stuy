@@ -1,21 +1,15 @@
-import { handleUpload } from '@vercel/blob/client';
-import { readJson } from './_lib/common.js';
+import crypto from 'node:crypto';
+import { readJson, checkPin } from './_lib/common.js';
+import { vault } from './_lib/vault.js';
 
-// Upload direto do celular para o Blob (fotos e vídeos dela, "Minhas cenas")
+// Devolve um link de envio direto do celular para o armazenamento ("Minhas cenas")
 export default async function handler(req, res) {
+  if (!(await checkPin(req, res))) return;
   try {
-    const body = await readJson(req);
-    const json = await handleUpload({
-      body, request: req,
-      onBeforeGenerateToken: async (pathname, clientPayload) => {
-        if (!process.env.APP_PIN || clientPayload !== process.env.APP_PIN) throw new Error('PIN inválido');
-        return {
-          allowedContentTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'video/mp4', 'video/quicktime'],
-          maximumSizeInBytes: 200 * 1024 * 1024, addRandomSuffix: true,
-        };
-      },
-      onUploadCompleted: async () => {},
-    });
+    const { ext = 'jpg' } = await readJson(req);
+    const clean = String(ext).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'jpg';
+    const { json, ok } = await vault({ action: 'put', path: `cenas/${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${clean}` });
+    if (!ok) throw new Error(json.error || 'falhou');
     res.json(json);
   } catch (e) {
     res.status(400).json({ error: e.message });
