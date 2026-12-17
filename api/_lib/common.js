@@ -129,6 +129,15 @@ export async function shopeeMedia({ shopId, itemId }) {
       if (out.images.length > 1 || out.videos.length) break;
     } catch (e) { out.tried.push('erro html ' + e.message); }
   }
+  // A Shopee bloqueia o servidor (403): pede ao cofre, que abre a página num navegador de verdade.
+  if (out.images.length < 2 && !out.videos.length) {
+    try {
+      const r = await vault({ action: 'media', shopId, itemId });
+      out.tried.push(`${r.status} cofre media ${r.json?.error || ''}`.trim());
+      for (const i of r.json?.images || []) if (!out.images.includes(i)) out.images.push(i);
+      for (const v of r.json?.videos || []) if (!out.videos.includes(v)) out.videos.push(v);
+    } catch (e) { out.tried.push('erro cofre media ' + e.message); }
+  }
   return out;
 }
 
