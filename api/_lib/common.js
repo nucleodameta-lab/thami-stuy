@@ -28,31 +28,40 @@ export async function resolveShopeeLink(link) {
   const m0 = url.match(/https?:\/\/\S+/);
   if (m0) url = m0[0];
   if (!/^https?:\/\//.test(url)) url = 'https://' + url;
-  const seen = [];
-  for (let i = 0; i < 8; i++) {
-    seen.push(url);
+  const trail = [];
+  for (let i = 0; i < 10; i++) {
     const ids = extractIds(url);
     if (ids) return { ...ids, url };
-    const r = await fetch(url, { redirect: 'manual', headers: { 'user-agent': BROWSER_UA } });
+    let r;
+    try {
+      r = await fetch(url, { redirect: 'manual', headers: { 'user-agent': BROWSER_UA, 'accept-language': 'pt-BR,pt;q=0.9', accept: 'text/html,*/*' } });
+    } catch (e) { trail.push('erro ' + e.message); break; }
     const loc = r.headers.get('location');
+    trail.push(`${r.status} ${new URL(url).host}${loc ? ' > ' + new URL(loc, url).host + new URL(loc, url).pathname.slice(0, 30) : ''}`);
     if (loc) { url = new URL(loc, url).toString(); continue; }
-    // alguns encurtadores devolvem HTML com o link dentro
-    const html = await r.text();
-    const inner = html.match(/https?:\/\/shopee\.com\.br\/[^"'<> ]+/);
-    if (inner) { url = inner[0].replace(/&amp;/g, '&'); continue; }
+    // página com o link dentro (às vezes com barras escapadas ou redirecionamento por JS)
+    const html = (await r.text()).replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+    const idsHtml = extractIds(html);
+    if (idsHtml) return { ...idsHtml, url };
+    const inner = html.match(/https?:\/\/(?:[a-z]+\.)?shopee\.com\.br\/[^"'<>\s]+/g)?.find((u) => u !== url && !/\.(js|css|png|jpg|svg|ico)(\?|$)/.test(u));
+    if (inner) { url = inner; continue; }
     break;
   }
-  throw new Error('Não consegui achar o produto nesse link. Copie o link direto do app da Shopee (Compartilhar › Copiar link).');
+  throw new Error(`Não consegui achar o produto nesse link. Copie o link direto do app da Shopee (Compartilhar › Copiar link). [${trail.join(' | ').slice(0, 220)}]`);
 }
 
-export function extractIds(url) {
-  const u = decodeURIComponent(url);
-  let m = u.match(/[-.]i\.(\d+)\.(\d+)/);
-  if (m) return { shopId: m[1], itemId: m[2] };
-  m = u.match(/\/product\/(\d+)\/(\d+)/);
-  if (m) return { shopId: m[1], itemId: m[2] };
-  m = u.match(/[?&]shopid=(\d+).*?[?&]itemid=(\d+)/i) || u.match(/shop_id=(\d+).*?item_id=(\d+)/i);
-  if (m) return { shopId: m[1], itemId: m[2] };
+export function extractIds(text) {
+  let u = String(text);
+  for (let k = 0; k < 3; k++) { try { const d = decodeURIComponent(u); if (d === u) break; u = d; } catch { break; } }
+  const pats = [
+    /[-.]i\.(\d{3,})\.(\d{3,})/,
+    /\/product\/(\d{3,})\/(\d{3,})/,
+    /[?&]shopid=(\d+)[^#]*?[?&]itemid=(\d+)/i,
+    /shop_?id["'=:\s]+(\d{3,})[\s\S]{0,80}?item_?id["'=:\s]+(\d{3,})/i,
+  ];
+  for (const re of pats) { const m = u.match(re); if (m) return { shopId: m[1], itemId: m[2] }; }
+  const r = u.match(/item_?id["'=:\s]+(\d{3,})[\s\S]{0,80}?shop_?id["'=:\s]+(\d{3,})/i);
+  if (r) return { shopId: r[2], itemId: r[1] };
   return null;
 }
 
