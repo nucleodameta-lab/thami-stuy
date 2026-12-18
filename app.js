@@ -371,7 +371,7 @@ function paintTipo() {
   $('#ugc-box').hidden = !u; $('#cenas-card').hidden = u; $('#hook-field').hidden = u; $('#ugc-script-hint').hidden = !u;
   $$('.cenas-only').forEach((e) => { e.hidden = u; });
   $$('.ugc-only').forEach((e) => { e.hidden = !u; });
-  $('#tipo-hint').textContent = u ? 'Você (ou um avatar) segurando o produto e falando na câmera, com a sua voz. Usa créditos do FlowBooster (~24 por cena de 8 s).' : 'Fotos e vídeos do anúncio com a sua voz narrando.';
+  $('#tipo-hint').textContent = u ? 'Você (ou um avatar) segurando o produto e falando na câmera, com a sua voz. Com as suas fotos, a fala sai exata (HeyGen, ~US$ 0,06 por segundo). Com avatar, usa o FlowBooster (~24 créditos por cena).' : 'Fotos e vídeos do anúncio com a sua voz narrando.';
   if (!state.busy) $('#generate').textContent = u ? (ugc.job?.fase === 'revisar' ? 'Ver as cenas' : ugc.job?.fase === 'clipes' ? 'Continuar vídeo UGC' : 'Gerar foto inicial') : 'Gerar vídeo';
   if (u) loadUgc();
 }
@@ -492,6 +492,12 @@ function refsAtuais() {
   if (ugc.pessoa === 'eu') return SLOTS.map(([k]) => P.fotos[k]).filter(Boolean);
   return ugc.avatar ? [ugc.avatar] : [];
 }
+// preço estimado: HeyGen cobra por segundo de fala (~2,6 palavras por segundo); Omni ~24 créditos por cena
+function custo(motor, falas) {
+  if (motor !== 'heygen') return `~${(falas.length || 3) * 24} créditos`;
+  const seg = falas.reduce((t, f) => t + f.split(/\s+/).filter(Boolean).length / 2.6 + 0.6, 0) || 15;
+  return `~US$ ${(seg * 0.06).toFixed(2).replace('.', ',')}`;
+}
 const falasAtuais = () => $('#script').value.split('\n').map((x) => x.trim()).filter(Boolean);
 
 function paintStart(msg) {
@@ -502,7 +508,7 @@ function paintStart(msg) {
   const n = falasAtuais().length || 3;
   box.innerHTML = `<h2>Foto inicial</h2>${msg ? `<p class="muted">${msg}</p>` : ''}
     ${j.imagemUrl ? `<img class="start-img" src="${j.imagemUrl}" alt="">` : ''}
-    ${j.imagemUrl && j.fase === 'aprovar' ? `<button class="btn primary" id="ugc-ok">Aprovar e gerar vídeo (~${n * 24} créditos)</button>
+    ${j.imagemUrl && j.fase === 'aprovar' ? `<button class="btn primary" id="ugc-ok">Aprovar e gerar vídeo (${custo(ugc.pessoa === 'eu' ? 'heygen' : 'omni', falasAtuais())})</button>
       <button class="btn ghost" id="ugc-outra" style="margin-top:8px">Gerar outra foto</button>` : ''}
     ${j.semImagem ? `<button class="btn ghost" id="ugc-sem" style="margin-top:8px">Usar minha foto de frente como início</button>` : ''}`;
   $('#ugc-ok')?.addEventListener('click', () => ugcClipes());
@@ -542,8 +548,9 @@ async function ugcClipes() {
   $('#progress-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
     const modelo = modeloAtual();
-    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'clipes', imagem: ugc.job.imagemUrl, falas, modelo }) });
-    ugc.job = { ...ugc.job, fase: 'clipes', falas, modelo, clipes: r.clipes.map((c) => ({ ...c, takes: [] })), desde: Date.now() }; saveJob();
+    const motor = ugc.pessoa === 'eu' ? 'heygen' : 'omni';
+    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: motor === 'heygen' ? 'falar' : 'clipes', imagem: ugc.job.imagemUrl, falas, modelo, voice: $('#voice').value, speed: $('#speed').value }) });
+    ugc.job = { ...ugc.job, fase: 'clipes', falas, modelo, motor, clipes: r.clipes.map((c) => ({ ...c, takes: [] })), desde: Date.now() }; saveJob();
   } catch (e) { setProgress(0, '⚠️ ' + e.message); state.busy = false; gb.disabled = false; paintTipo(); return; }
   state.busy = false;
   return ugcEsperarClipes();
@@ -552,7 +559,7 @@ async function ugcClipes() {
 // cada cena guarda todos os takes prontos ({url, fala}); "sel" é o take que entra no vídeo
 function anotarTake(c) {
   c.takes ||= [];
-  if (c.url && !c.takes.some((t) => t.url === c.url)) { c.takes.push({ url: c.url, fala: c.fala }); c.sel = c.url; }
+  if (c.url && !c.takes.some((t) => t.url === c.url)) { c.takes.push({ url: c.url, fala: c.fala, audioUrl: c.audioUrl }); c.sel = c.url; }
 }
 const pendente = (c) => c.id && !c.url && !c.failed;
 let pollRevisar = false;
@@ -574,7 +581,7 @@ async function ugcEsperarClipes() {
       if (ugc.job.fase === 'revisar') { if (mudou) paintRevisar(); }
       else {
         const prontos = ugc.job.clipes.filter((c) => c.url).length, tot = ugc.job.clipes.length;
-        setProgress(0.05 + 0.6 * prontos / tot, `Cenas prontas: ${prontos} de ${tot} (cada uma leva alguns minutos)`);
+        setProgress(0.05 + 0.6 * prontos / tot, `Cenas prontas: ${prontos} de ${tot} (cada uma leva ${ugc.job.motor === 'heygen' ? 'uns 2 minutos' : 'alguns minutos'})`);
       }
       if (!ugc.job.clipes.some(pendente)) break;
       await sleep(15000);
@@ -603,7 +610,7 @@ function paintRevisar(msg) {
   const usar = j.clipes.filter((c) => c.sel && c.usar !== false);
   const gerando = j.clipes.some(pendente);
   box.innerHTML = `<h2>Revise as cenas</h2>${msg ? `<p class="muted">${msg}</p>` : ''}
-    <p class="hint">Assista cada cena. Se uma ficou ruim, ajuste a fala e refaça só ela (~24 créditos). Os takes antigos ficam guardados para você escolher o melhor.</p>
+    <p class="hint">Assista cada cena. Se uma ficou ruim, ajuste a fala e refaça só ela (${j.motor === 'heygen' ? '~US$ 0,30' : '~24 créditos'}). Os takes antigos ficam guardados para você escolher o melhor.</p>
     ${j.clipes.map((c, i) => {
       const take = c.takes.findIndex((t) => t.url === c.sel);
       const st = pendente(c) ? '<span class="spin"></span>gerando…' : c.failed && !c.sel ? '⚠️ falhou' : c.failed ? '⚠️ o take novo falhou' : '';
@@ -641,9 +648,9 @@ async function ugcRefazer(i, fala) {
   if (!fala) return toast('Escreva a fala desta cena');
   const btn = $(`.cena[data-i="${i}"] .refazer`); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Enviando…'; }
   try {
-    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'clipes', imagem: j.imagemUrl, falas: [fala], modelo: j.modelo || modeloAtual(), offset: i, totalCenas: j.clipes.length }) });
+    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: j.motor === 'heygen' ? 'falar' : 'clipes', imagem: j.imagemUrl, falas: [fala], modelo: j.modelo || modeloAtual(), offset: i, totalCenas: j.clipes.length, voice: $('#voice').value, speed: $('#speed').value }) });
     const n = r.clipes[0];
-    Object.assign(c, { id: n.id, url: n.url || null, failed: n.failed, error: n.error, fala, falaNova: undefined });
+    Object.assign(c, { id: n.id, url: n.url || null, failed: n.failed, error: n.error, fala, audioUrl: n.audioUrl, falaNova: undefined });
     anotarTake(c); saveJob(); paintRevisar();
   } catch (e) { toast('⚠️ ' + e.message, 5000); paintRevisar(); }
 }
@@ -657,14 +664,14 @@ async function ugcMontarEscolhidas() {
   $('#ugc-montar').disabled = true;
   $('#progress-card').hidden = false; $('#result').hidden = true;
   $('#progress-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  try { await ugcMontar(takes.map((t) => t.url), takes.map((t) => t.fala)); }
+  try { await ugcMontar(takes.map((t) => t.url), takes.map((t) => t.fala), ugc.job.motor === 'heygen' ? { trocarVoz: false, audios: takes.map((t) => t.audioUrl || null) } : {}); }
   catch (e) { setProgress(0, '⚠️ ' + e.message); if (ugc.job) paintRevisar(); }
   finally { state.busy = false; gb.disabled = false; paintTipo(); }
 }
 
-async function ugcMontar(clipes, falas) {
+async function ugcMontar(clipes, falas, extra = {}) {
   setProgress(0.66, 'Colocando a sua voz e juntando');
-  const body = { acao: 'montar', clipes, falas, voice: $('#voice').value, music: $('#music').value, hd: state.quality === 'hd',
+  const body = { ...extra, acao: 'montar', clipes, falas, voice: $('#voice').value, music: $('#music').value, hd: state.quality === 'hd',
     title: state.product?.name, caption: buildCaption(), whatsapp: state.whatsapp, offerLink: state.product?.offerLink,
     letreiros: $('#ugc-letreiros').checked, hook: $('#hook').value, placas: state.placas, ctaEscrita: state.ctaEscrita,
     product: { price: state.product?.price, priceMax: state.product?.priceMax, rating: state.product?.rating, sales: state.product?.sales } };

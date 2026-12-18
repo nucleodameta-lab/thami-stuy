@@ -1,4 +1,6 @@
-// UGC com avatar: foto inicial (Nano Banana Pro) → clipes falando (Omni 1.2) → voz dela por cima → vídeo final.
+// UGC com avatar: foto inicial (Nano Banana Pro) → clipes falando → vídeo final.
+// Motor "omni" (avatar genérico, FlowBooster): o avatar fala sozinho e a voz dela entra por cima (troca de voz).
+// Motor "heygen" (fotos dela, WaveSpeed pelo cofre): a fala exata sai do ElevenLabs com a voz dela e o HeyGen faz a boca acompanhar.
 import { promises as fs, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -6,7 +8,8 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { waitUntil } from '@vercel/functions';
-import { checkPin, readJson } from './_lib/common.js';
+import { checkPin, readJson, tts } from './_lib/common.js';
+import { vault } from './_lib/vault.js';
 import { put, del } from './_lib/blob.js';
 import { flow, flowState, sts } from './_lib/flow.js';
 import { startImagePrompt, clipPrompt, listaModelos } from './_lib/ugc-prompts.js';
@@ -108,11 +111,48 @@ async function clipes(b) {
   return { clipes: out, duracao: d };
 }
 
+// HeyGen Avatar 6 Turbo: cada fala vira um áudio exato com a voz dela e um clipe com a boca sincronizada
+const HG_PROMPT = 'Natural UGC selfie video for social media. She holds the product near the camera, speaks warmly and naturally to the camera, small natural head and hand movements, keeps the same face, clothes and background as the photo.';
+async function falar(b) {
+  const falas = (b.falas || []).map((f) => String(f).trim()).filter(Boolean).slice(0, 5);
+  if (!falas.length) throw new Error('Escreva o roteiro (uma linha por cena)');
+  if (!httpsOnly(b.imagem)) throw new Error('Falta a foto inicial aprovada');
+  const voice = b.voice === 'pro' ? 'pro' : 'clone';
+  const speed = Math.min(1.2, Math.max(0.8, Number(b.speed) || 1.05));
+  // uma fala por vez: o ElevenLabs limita pedidos simultâneos
+  const out = [];
+  for (const fala of falas) out.push(await (async () => {
+    try {
+      const { audio } = await tts({ text: fala, voice, speed });
+      const up = await put(`tmp/fala-${Date.now()}.mp3`, audio, { contentType: 'audio/mpeg', addRandomSuffix: true });
+      const { ok, json } = await vault({ action: 'avatar', image_url: b.imagem, audio_url: up.url, prompt: HG_PROMPT, resolution: '1080p' });
+      if (!ok || json?.ok === false || !json?.id) throw new Error(json?.error || 'HeyGen não aceitou o pedido');
+      return { id: 'hg-' + json.id, status: 'pending', url: null, failed: false, error: null, fala, audioUrl: up.url };
+    } catch (e) {
+      return { id: null, status: 'failed', url: null, failed: true, error: e.message, fala };
+    }
+  })());
+  return { clipes: out, motor: 'heygen' };
+}
+
+async function statusHeygen(id) {
+  const { ok, json } = await vault({ action: 'avatar_status', id: id.slice(3) });
+  if (!ok && !json?.status) throw new Error(json?.error || 'HeyGen sem resposta');
+  const st = String(json.status || '').toLowerCase();
+  const url = Array.isArray(json.outputs) && json.outputs[0];
+  if (st === 'completed' && url) return { id, status: 'done', url, failed: false, error: null };
+  if (st === 'failed') return { id, status: 'failed', url: null, failed: true, error: String(json.error || 'HeyGen falhou') };
+  return { id, status: st || 'pending', url: null, failed: false, error: null };
+}
+
 async function status(b) {
   const tipo = b.tipo === 'images' ? 'images' : 'videos';
   const ids = (b.ids || []).map(String).filter((x) => /^[A-Za-z0-9_.-]+$/.test(x)).slice(0, 6);
   return Promise.all(ids.map(async (id) => {
-    try { return { ...flowState(await flow('GET', `/${tipo}/${id}`)), id }; } catch (e) { return { id, status: 'pending', error: e.message }; }
+    try {
+      if (id.startsWith('hg-')) return await statusHeygen(id);
+      return { ...flowState(await flow('GET', `/${tipo}/${id}`)), id };
+    } catch (e) { return { id, status: 'pending', error: e.message }; }
   }));
 }
 
@@ -133,6 +173,10 @@ async function montar(b, progress) {
       await download(u, clip);
       const meta = await probe(ffmpeg, clip);
       let audio = null;
+      const audioOriginal = Array.isArray(b.audios) ? b.audios[i] : null;
+      if (!meta.hasAudio && httpsOnly(audioOriginal)) {
+        try { audio = path.join(work, `o${i}.mp3`); await download(audioOriginal, audio); vozTrocada++; } catch (e) { console.log('áudio da fala falhou', e.message); audio = null; }
+      } else if (meta.hasAudio && b.trocarVoz === false) vozTrocada++;
       if (meta.hasAudio && b.trocarVoz !== false) {
         try {
           const a = path.join(work, `a${i}.mp3`);
@@ -223,7 +267,7 @@ export default async function handler(req, res) {
   const b = await readJson(req);
   if (b.acao !== 'montar') {
     try {
-      const fn = { imagem, clipes, status }[b.acao];
+      const fn = { imagem, clipes, falar, status }[b.acao];
       if (!fn) return res.status(400).json({ error: 'Ação desconhecida' });
       return res.json(await fn(b));
     } catch (e) {
