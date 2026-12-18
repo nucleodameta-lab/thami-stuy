@@ -39,6 +39,7 @@ function show(v) {
   $('.tabbar').hidden = v === 'pin';
   $('#gen-bar').hidden = !(v === 'create' && state.product);
   if (v === 'videos') loadVideos();
+  if (v === 'perfil') paintMarca();
   window.scrollTo(0, 0);
 }
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
@@ -155,7 +156,8 @@ async function writeScript(prev = '') {
   const btn = $('#regen'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Escrevendo…';
   try {
     const recentes = JSON.parse(localStorage.getItem('hookTipos') || '[]');
-    const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, ctaTexto: $('#cta-text').value.trim(), recentes, anterior: prev, modo: ugc.tipo === 'ugc' ? 'ugc' : '' }) });
+    const marca = (await perfilPronto().catch(() => null))?.marca;
+    const r = await api('/api/script', { method: 'POST', body: JSON.stringify({ product: state.product, cta: $('#cta').value, ctaTexto: $('#cta-text').value.trim(), recentes, anterior: prev, modo: ugc.tipo === 'ugc' ? 'ugc' : '', marca }) });
     $('#script').value = ugc.tipo === 'ugc' && r.falas?.length ? r.falas.join('\n') : r.script; $('#hook').value = r.hook; state.caption = r.caption; state.whatsapp = r.whatsapp || ''; state.placas = r.placas || []; state.ctaEscrita = r.ctaEscrita || '';
     if (r.hookTipo) localStorage.setItem('hookTipos', JSON.stringify([...recentes, r.hookTipo].slice(-6)));
     updateLen(); save();
@@ -370,7 +372,7 @@ function paintTipo() {
   $$('.cenas-only').forEach((e) => { e.hidden = u; });
   $$('.ugc-only').forEach((e) => { e.hidden = !u; });
   $('#tipo-hint').textContent = u ? 'Você (ou um avatar) segurando o produto e falando na câmera, com a sua voz. Usa créditos do FlowBooster (~24 por cena de 8 s).' : 'Fotos e vídeos do anúncio com a sua voz narrando.';
-  if (!state.busy) $('#generate').textContent = u ? (ugc.job?.fase === 'clipes' || ugc.job?.fase === 'montar' ? 'Continuar vídeo UGC' : 'Gerar foto inicial') : 'Gerar vídeo';
+  if (!state.busy) $('#generate').textContent = u ? (ugc.job?.fase === 'revisar' ? 'Ver as cenas' : ugc.job?.fase === 'clipes' ? 'Continuar vídeo UGC' : 'Gerar foto inicial') : 'Gerar vídeo';
   if (u) loadUgc();
 }
 $$('#tipo button').forEach((b) => b.addEventListener('click', () => {
@@ -380,15 +382,53 @@ $$('#tipo button').forEach((b) => b.addEventListener('click', () => {
 }));
 $$('#pessoa button').forEach((b) => b.addEventListener('click', () => { ugc.pessoa = b.dataset.v; localStorage.setItem('pessoa', ugc.pessoa); paintUgc(); }));
 
+// perfil (fotos, avatares, modelos e marca) é buscado uma vez e reaproveitado
+let perfilReq = null;
+function perfilPronto() {
+  if (ugc.perfil) return Promise.resolve(ugc.perfil);
+  perfilReq ||= api('/api/perfil').then((p) => { ugc.perfil ||= p; paintCtaMarca(); return ugc.perfil; }).finally(() => { perfilReq = null; });
+  return perfilReq;
+}
+let modelosOk = false;
 async function loadUgc() {
-  if (!ugc.perfil) {
+  if (!ugc.perfil || !modelosOk) {
     try {
-      const [p, m] = await Promise.all([api('/api/perfil'), api('/api/ugc')]);
-      ugc.perfil = p; ugc.modelos = m.modelos || [];
-    } catch (e) { toast(e.message); ugc.perfil = { fotos: {}, avatares: [], modelos: [] }; }
+      const [, m] = await Promise.all([perfilPronto(), api('/api/ugc')]);
+      ugc.modelos = m.modelos || []; modelosOk = true;
+    } catch (e) { toast(e.message); ugc.perfil ||= { fotos: {}, avatares: [], modelos: [] }; }
   }
   paintUgc();
 }
+
+// ---------- Perfil da marca ----------
+const MARCA = [['tom', '#m-tom'], ['publico', '#m-publico'], ['proibido', '#m-proibido'], ['cta', '#m-cta'], ['emojis', '#m-emojis'], ['hashtags', '#m-hashtags']];
+function paintCtaMarca() {
+  const cta = ugc.perfil?.marca?.cta || '';
+  const op = $('#cta option[value=marca]'); op.hidden = !cta; op.disabled = !cta;
+  if (cta) op.textContent = `Minha: ${cta.slice(0, 28)}${cta.length > 28 ? '…' : ''}`;
+  if (cta && localStorage.getItem('cta') === 'marca') $('#cta').value = 'marca';
+  if (!cta && $('#cta').value === 'marca') { $('#cta').value = 'sacolinha'; localStorage.setItem('cta', 'sacolinha'); }
+}
+async function paintMarca() {
+  try { await perfilPronto(); } catch (e) { return toast(e.message); }
+  const m = ugc.perfil.marca || {};
+  MARCA.forEach(([k, sel]) => { $(sel).value = m[k] || ''; });
+  $$('.m-ex').forEach((t, i) => { t.value = m.exemplos?.[i] || ''; });
+}
+$('#m-salvar').addEventListener('click', async () => {
+  const b = $('#m-salvar'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Salvando…';
+  const marca = Object.fromEntries(MARCA.map(([k, sel]) => [k, $(sel).value.trim()]));
+  marca.exemplos = $$('.m-ex').map((t) => t.value.trim()).filter(Boolean);
+  try {
+    await perfilPronto();
+    await savePerfil({ marca });
+    if (marca.cta) localStorage.setItem('cta', 'marca');
+    paintMarca(); paintCtaMarca();
+    $('#cta-text').hidden = $('#cta').value !== 'outro';
+    toast('Perfil salvo ✓ O próximo roteiro já usa o seu jeito');
+  } catch (e) { toast('⚠️ ' + e.message); }
+  finally { b.disabled = false; b.textContent = 'Salvar meu perfil'; }
+});
 let pickTarget = null;
 function paintUgc() {
   const P = ugc.perfil || { fotos: {}, avatares: [], modelos: [] };
@@ -456,6 +496,7 @@ const falasAtuais = () => $('#script').value.split('\n').map((x) => x.trim()).fi
 
 function paintStart(msg) {
   const box = $('#ugc-start'); const j = ugc.job;
+  if (j?.fase === 'revisar' || j?.fase === 'montar') { j.fase = 'revisar'; return paintRevisar(msg); }
   if (!j || !(j.imagemUrl || msg)) { box.hidden = true; return; }
   box.hidden = false;
   const n = falasAtuais().length || 3;
@@ -470,6 +511,7 @@ function paintStart(msg) {
 }
 
 async function ugcGenerate() {
+  if (ugc.job?.fase === 'revisar' || ugc.job?.fase === 'montar') { paintStart(); return $('#ugc-start').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   if (ugc.job?.fase === 'clipes') return ugcEsperarClipes();
   if (ugc.job?.fase === 'aprovar') return paintStart();
   const refs = refsAtuais();
@@ -499,30 +541,45 @@ async function ugcClipes() {
   $('#progress-card').hidden = false; $('#result').hidden = true; setProgress(0.03, 'Enviando as cenas para o FlowBooster');
   $('#progress-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
   try {
-    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'clipes', imagem: ugc.job.imagemUrl, falas, modelo: modeloAtual() }) });
-    ugc.job = { ...ugc.job, fase: 'clipes', falas, clipes: r.clipes, desde: Date.now() }; saveJob();
+    const modelo = modeloAtual();
+    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'clipes', imagem: ugc.job.imagemUrl, falas, modelo }) });
+    ugc.job = { ...ugc.job, fase: 'clipes', falas, modelo, clipes: r.clipes.map((c) => ({ ...c, takes: [] })), desde: Date.now() }; saveJob();
   } catch (e) { setProgress(0, '⚠️ ' + e.message); state.busy = false; gb.disabled = false; paintTipo(); return; }
   state.busy = false;
   return ugcEsperarClipes();
 }
 
+// cada cena guarda todos os takes prontos ({url, fala}); "sel" é o take que entra no vídeo
+function anotarTake(c) {
+  c.takes ||= [];
+  if (c.url && !c.takes.some((t) => t.url === c.url)) { c.takes.push({ url: c.url, fala: c.fala }); c.sel = c.url; }
+}
+const pendente = (c) => c.id && !c.url && !c.failed;
+let pollRevisar = false;
+
 async function ugcEsperarClipes() {
-  state.busy = true; const gb = $('#generate'); gb.disabled = true; gb.innerHTML = '<span class="spin"></span>Gerando as cenas…';
-  $('#progress-card').hidden = false;
+  const revisando = ugc.job.fase === 'revisar';
+  if (revisando) { if (pollRevisar) return; pollRevisar = true; }
+  const gb = $('#generate');
+  if (!revisando) { state.busy = true; gb.disabled = true; gb.innerHTML = '<span class="spin"></span>Gerando as cenas…'; $('#progress-card').hidden = false; }
   try {
+    ugc.job.clipes.forEach(anotarTake);
     for (let k = 0; k < 120; k++) {
-      const falta = ugc.job.clipes.filter((c) => !c.url && !c.failed);
+      const falta = ugc.job.clipes.filter(pendente);
       if (!falta.length) break;
       const st = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'status', ids: falta.map((c) => c.id) }) });
-      for (const x of st) { const c = ugc.job.clipes.find((y) => y.id === x.id); if (c) Object.assign(c, { url: x.url, failed: x.failed, error: x.error }); }
+      let mudou = false;
+      for (const x of st) { const c = ugc.job.clipes.find((y) => y.id === x.id); if (c && (x.url || x.failed)) { Object.assign(c, { url: x.url, failed: x.failed, error: x.error }); anotarTake(c); mudou = true; } }
       saveJob();
-      const prontos = ugc.job.clipes.filter((c) => c.url).length, tot = ugc.job.clipes.length;
-      setProgress(0.05 + 0.6 * prontos / tot, `Cenas prontas: ${prontos} de ${tot} (cada uma leva alguns minutos)`);
-      if (ugc.job.clipes.every((c) => c.url || c.failed)) break;
+      if (ugc.job.fase === 'revisar') { if (mudou) paintRevisar(); }
+      else {
+        const prontos = ugc.job.clipes.filter((c) => c.url).length, tot = ugc.job.clipes.length;
+        setProgress(0.05 + 0.6 * prontos / tot, `Cenas prontas: ${prontos} de ${tot} (cada uma leva alguns minutos)`);
+      }
+      if (!ugc.job.clipes.some(pendente)) break;
       await sleep(15000);
     }
-    const ok = ugc.job.clipes.filter((c) => c.url);
-    if (!ok.length) {
+    if (!ugc.job.clipes.some((c) => c.sel)) {
       // todas falharam (ex.: FlowBooster sem crédito): volta para "Aprovar" com a mesma foto, sem perder nada
       const erro = ugc.job.clipes.find((c) => c.error)?.error || 'tente de novo';
       ugc.job = { fase: 'aprovar', imagemUrl: ugc.job.imagemUrl }; saveJob();
@@ -531,16 +588,83 @@ async function ugcEsperarClipes() {
       $('#ugc-start').scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    if (ok.length < ugc.job.clipes.length) toast(`${ugc.job.clipes.length - ok.length} cena(s) falharam; monto com as que ficaram prontas`, 5000);
-    ugc.job.fase = 'montar'; saveJob();
-    await ugcMontar(ok.map((c) => c.url));
-  } catch (e) { setProgress(0, '⚠️ ' + e.message); }
+    // em vez de montar direto, ela revisa: assiste cada cena, refaz só a que ficou ruim e escolhe o melhor take
+    const novo = ugc.job.fase !== 'revisar';
+    ugc.job.fase = 'revisar'; saveJob();
+    $('#progress-card').hidden = true;
+    paintRevisar();
+    if (novo) $('#ugc-start').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { if (revisando) toast('⚠️ ' + e.message, 5000); else setProgress(0, '⚠️ ' + e.message); }
+  finally { if (revisando) pollRevisar = false; else { state.busy = false; gb.disabled = false; } paintTipo(); }
+}
+
+function paintRevisar(msg) {
+  const box = $('#ugc-start'); const j = ugc.job; box.hidden = false;
+  const usar = j.clipes.filter((c) => c.sel && c.usar !== false);
+  const gerando = j.clipes.some(pendente);
+  box.innerHTML = `<h2>Revise as cenas</h2>${msg ? `<p class="muted">${msg}</p>` : ''}
+    <p class="hint">Assista cada cena. Se uma ficou ruim, ajuste a fala e refaça só ela (~24 créditos). Os takes antigos ficam guardados para você escolher o melhor.</p>
+    ${j.clipes.map((c, i) => {
+      const take = c.takes.findIndex((t) => t.url === c.sel);
+      const st = pendente(c) ? '<span class="spin"></span>gerando…' : c.failed && !c.sel ? '⚠️ falhou' : c.failed ? '⚠️ o take novo falhou' : '';
+      return `<div class="cena" data-i="${i}">
+        <div class="row between"><b>Cena ${i + 1}</b><span class="muted small">${st}</span></div>
+        ${c.sel ? `<video src="${esc(c.sel)}#t=0.1" playsinline controls preload="metadata"></video>` : `<div class="cena-vazia">${pendente(c) ? 'Gerando esta cena…' : esc(c.error || 'Esta cena não ficou pronta')}</div>`}
+        ${c.takes.length > 1 ? `<div class="takes">${c.takes.map((t, k) => `<button class="${k === take ? 'on' : ''}" data-take="${k}">Take ${k + 1}</button>`).join('')}</div>` : ''}
+        <textarea class="fala" rows="2" maxlength="160" placeholder="O que você fala nesta cena">${esc(c.falaNova ?? c.fala ?? '')}</textarea>
+        <div class="row gap">
+          <button class="btn ghost small refazer" ${pendente(c) ? 'disabled' : ''}>↻ ${c.sel ? 'Refazer esta cena' : 'Tentar de novo'}</button>
+          ${c.sel ? `<label class="usar"><input type="checkbox" ${c.usar !== false ? 'checked' : ''}> Usar no vídeo</label>` : ''}
+        </div>
+      </div>`;
+    }).join('')}
+    <button class="btn primary" id="ugc-montar" ${!usar.length || gerando ? 'disabled' : ''}>${gerando ? 'Espere as cenas terminarem' : `Montar vídeo (${usar.length} cena${usar.length === 1 ? '' : 's'})`}</button>
+    <button class="btn ghost small" id="ugc-descartar" style="margin-top:8px">Descartar e começar outro</button>`;
+  box.querySelectorAll('.cena').forEach((el) => {
+    const c = j.clipes[+el.dataset.i];
+    el.querySelectorAll('[data-take]').forEach((b) => b.addEventListener('click', () => { c.sel = c.takes[+b.dataset.take].url; saveJob(); paintRevisar(); }));
+    el.querySelector('.usar input')?.addEventListener('change', (e) => { c.usar = e.target.checked; saveJob(); paintRevisar(); });
+    el.querySelector('.fala').addEventListener('input', (e) => { c.falaNova = e.target.value; saveJob(); });
+    el.querySelector('.refazer').addEventListener('click', () => ugcRefazer(+el.dataset.i, el.querySelector('.fala').value.trim()));
+  });
+  $('#ugc-montar').addEventListener('click', () => ugcMontarEscolhidas());
+  const d = $('#ugc-descartar');
+  d.addEventListener('click', () => {
+    if (!d.dataset.ok) { d.dataset.ok = 1; d.textContent = 'Toque de novo para descartar as cenas'; return; }
+    ugc.job = null; saveJob(); paintStart(); paintTipo();
+  });
+  if (gerando && !pollRevisar) setTimeout(() => { if (ugc.job?.fase === 'revisar') ugcEsperarClipes(); }, 0);
+}
+
+async function ugcRefazer(i, fala) {
+  const j = ugc.job; const c = j.clipes[i];
+  if (!fala) return toast('Escreva a fala desta cena');
+  const btn = $(`.cena[data-i="${i}"] .refazer`); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Enviando…'; }
+  try {
+    const r = await api('/api/ugc', { method: 'POST', body: JSON.stringify({ acao: 'clipes', imagem: j.imagemUrl, falas: [fala], modelo: j.modelo || modeloAtual(), offset: i, totalCenas: j.clipes.length }) });
+    const n = r.clipes[0];
+    Object.assign(c, { id: n.id, url: n.url || null, failed: n.failed, error: n.error, fala, falaNova: undefined });
+    anotarTake(c); saveJob(); paintRevisar();
+  } catch (e) { toast('⚠️ ' + e.message, 5000); paintRevisar(); }
+}
+
+async function ugcMontarEscolhidas() {
+  const usar = ugc.job.clipes.filter((c) => c.sel && c.usar !== false);
+  if (!usar.length) return toast('Escolha pelo menos uma cena');
+  // a fala de cada cena é a do take escolhido (é ela que a voz vai dizer por cima)
+  const takes = usar.map((c) => c.takes.find((t) => t.url === c.sel) || { url: c.sel, fala: c.fala });
+  state.busy = true; const gb = $('#generate'); gb.disabled = true; gb.innerHTML = '<span class="spin"></span>Montando o vídeo…';
+  $('#ugc-montar').disabled = true;
+  $('#progress-card').hidden = false; $('#result').hidden = true;
+  $('#progress-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  try { await ugcMontar(takes.map((t) => t.url), takes.map((t) => t.fala)); }
+  catch (e) { setProgress(0, '⚠️ ' + e.message); if (ugc.job) paintRevisar(); }
   finally { state.busy = false; gb.disabled = false; paintTipo(); }
 }
 
-async function ugcMontar(clipes) {
+async function ugcMontar(clipes, falas) {
   setProgress(0.66, 'Colocando a sua voz e juntando');
-  const body = { acao: 'montar', clipes, falas: ugc.job.falas, voice: $('#voice').value, music: $('#music').value, hd: state.quality === 'hd',
+  const body = { acao: 'montar', clipes, falas, voice: $('#voice').value, music: $('#music').value, hd: state.quality === 'hd',
     title: state.product?.name, caption: buildCaption(), whatsapp: state.whatsapp, offerLink: state.product?.offerLink,
     letreiros: $('#ugc-letreiros').checked, hook: $('#hook').value, placas: state.placas, ctaEscrita: state.ctaEscrita,
     product: { price: state.product?.price, priceMax: state.product?.priceMax, rating: state.product?.rating, sales: state.product?.sales } };
@@ -568,5 +692,5 @@ $('#hook').value = S.hook || '';
 paintQuality();
 renderEditor();
 show(state.pin ? 'create' : 'pin');
-if (state.pin) paintTipo();
+if (state.pin) { paintTipo(); perfilPronto().catch(() => {}); }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
