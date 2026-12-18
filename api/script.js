@@ -1,5 +1,6 @@
 import { checkPin, readJson, aiText } from './_lib/common.js';
 import { pickHooks, BANIDOS, CTAS, HOOKS } from './_lib/hooks.js';
+import { limparMarca, blocoMarca, termosProibidos, comHashtags } from './_lib/marca.js';
 
 const SYSTEM = `Você é a roteirista dos vídeos de achadinhos da Shopee da Thamirys, criadora brasileira que narra com a própria voz.
 Regras da fala:
@@ -21,7 +22,9 @@ const brl = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 export default async function handler(req, res) {
   if (!(await checkPin(req, res))) return;
   try {
-    const { product = {}, cta = 'sacolinha', ctaTexto = '', recentes = [], anterior = '', estilo = '', modo = '' } = await readJson(req);
+    const { product = {}, cta = 'sacolinha', ctaTexto: ctaLivre = '', recentes = [], anterior = '', estilo = '', modo = '', marca: marcaBruta } = await readJson(req);
+    const marca = limparMarca(marcaBruta);
+    const ctaTexto = cta === 'marca' ? marca.cta || ctaLivre : ctaLivre;
     const c = CTAS[cta] || { fala: ctaTexto || CTAS.sacolinha.fala, escrita: (ctaTexto || '').toUpperCase().slice(0, 30) };
     const opcoes = pickHooks(Array.isArray(recentes) ? recentes.slice(-4) : []);
     const dados = {
@@ -35,15 +38,29 @@ Tipos de gancho para escolher UM (com exemplos): ${JSON.stringify(opcoes)}
 Chamada para ação: "${c.fala}".
 ${estilo ? `Estilo pedido: ${estilo}.` : ''}
 ${anterior ? `Escreva uma versão DIFERENTE desta, com outro gancho: ${anterior}` : ''}
+${blocoMarca(marca)}
 ${modo === 'ugc' ? 'MODO UGC: ela fala olhando para a câmera, segurando o produto, em 3 cenas de 8 segundos. Devolva também "falas": exatamente 3 frases, cada uma com NO MÁXIMO 16 palavras; a 1ª é o gancho, a 2ª benefício ou prova, a 3ª traz a chamada para ação. "roteiro" = as 3 falas juntas.' : ''}`;
     let j;
-    try {
-      const txt = await aiText({ system: SYSTEM, prompt });
+    const proibidos = termosProibidos(marca);
+    const pedir = async (p) => {
+      const txt = await aiText({ system: SYSTEM, prompt: p });
       const m = txt.match(/\{[\s\S]*\}/);
-      j = JSON.parse(m ? m[0] : txt);
-      if (!j.roteiro) throw new Error('vazio');
-      const ini = j.roteiro.toLowerCase().slice(0, 40);
+      const r = JSON.parse(m ? m[0] : txt);
+      if (!r.roteiro) throw new Error('vazio');
+      const ini = r.roteiro.toLowerCase().slice(0, 40);
       if (BANIDOS.some((b) => ini.includes(b))) throw new Error('gancho proibido');
+      return r;
+    };
+    const usados = (r) => { const t = [r.roteiro, r.legenda_shopee, r.whatsapp, ...(r.falas || [])].join(' ').toLowerCase(); return proibidos.filter((p) => t.includes(p)); };
+    try {
+      j = await pedir(prompt);
+      // se usou algo que ela proibiu no perfil, pede de novo uma vez dizendo o que tirar
+      const ruins = usados(j);
+      if (ruins.length) {
+        console.log('usou termo proibido, refazendo:', ruins);
+        const j2 = await pedir(`${prompt}\nATENÇÃO: a versão anterior usou termos proibidos (${ruins.join(', ')}). Escreva outra sem eles.`).catch(() => null);
+        if (j2 && usados(j2).length < ruins.length) j = j2;
+      }
     } catch (e) {
       console.log('IA falhou, usando modelo pronto:', e.message);
       j = modelo(product, c, opcoes[0]);
@@ -54,7 +71,7 @@ ${modo === 'ugc' ? 'MODO UGC: ela fala olhando para a câmera, segurando o produ
       link ? `👉 Compre aqui: ${link}` : ''].filter(Boolean).join('\n\n');
     res.json({
       hook: j.gancho || '', hookTipo: j.gancho_tipo || opcoes[0].tipo, script: j.roteiro || '',
-      caption: String(j.legenda_shopee || '').trim(), whatsapp, ctaEscrita: c.escrita,
+      caption: comHashtags(String(j.legenda_shopee || '').trim(), marca), whatsapp, ctaEscrita: c.escrita,
       falas: modo === 'ugc' ? falasDe(j) : undefined,
       placas: Array.isArray(j.placas) ? j.placas.filter((x) => x && x.na_palavra && x.l2).slice(0, 4) : [],
     });

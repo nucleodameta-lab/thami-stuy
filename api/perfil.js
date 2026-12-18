@@ -1,7 +1,8 @@
 import { list, put, del } from './_lib/blob.js';
 import { checkPin, readJson } from './_lib/common.js';
+import { limparMarca } from './_lib/marca.js';
 
-// Perfil da Thamirys: 5 fotos dela, avatares salvos e "meus modelos" de prompt.
+// Perfil da Thamirys: 5 fotos dela, avatares salvos, "meus modelos" de prompt e o perfil da marca (tom, público, proibidos...).
 async function load() {
   const { blobs } = await list({ prefix: 'perfil/' });
   const cfg = blobs.filter((b) => /perfil\/config-\d+/.test(b.pathname)).sort((a, b) => b.pathname.localeCompare(a.pathname));
@@ -21,6 +22,7 @@ export default async function handler(req, res) {
     const next = {
       fotos: Object.fromEntries(['frente', 'direito', 'esquerdo', 'perfil', 'corpo'].map((k) => [k, clean(b.fotos?.[k] ?? data.fotos[k])]).filter(([, v]) => v)),
       avatares: (Array.isArray(b.avatares) ? b.avatares : data.avatares).map((a) => ({ url: clean(a?.url), nome: String(a?.nome || 'Avatar').slice(0, 40) })).filter((a) => a.url).slice(0, 30),
+      marca: limparMarca(b.marca && typeof b.marca === 'object' ? b.marca : data.marca),
       modelos: (Array.isArray(b.modelos) ? b.modelos : data.modelos).map((m) => ({ id: String(m?.id || Date.now()).slice(0, 20), nome: String(m?.nome || 'Meu modelo').slice(0, 50), prompt: String(m?.prompt || '').slice(0, 6000) })).filter((m) => m.prompt).slice(0, 40),
     };
     await put(`perfil/config-${Date.now()}.json`, JSON.stringify(next), { contentType: 'application/json' });

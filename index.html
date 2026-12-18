@@ -108,6 +108,7 @@
             <option value="embaixo">Link aqui embaixo</option>
             <option value="bio">Link na bio</option>
             <option value="comentarios">Comenta "EU QUERO"</option>
+            <option value="marca" hidden>Minha chamada do perfil</option>
             <option value="outro">Escrever o meu</option>
           </select>
         </div>
@@ -151,6 +152,37 @@
     <div id="videos"></div>
     <div class="spacer"></div>
   </section>
+
+  <!-- PERFIL DA MARCA -->
+  <section id="v-perfil" class="view">
+    <div class="card">
+      <p class="eyebrow">Meu perfil</p>
+      <h1>O seu jeito de falar</h1>
+      <p class="hint">O roteiro, a legenda da Shopee e o texto do WhatsApp passam a seguir o que você escrever aqui. Tudo é opcional.</p>
+      <label class="field"><span>Tom de voz</span>
+        <textarea id="m-tom" rows="2" maxlength="300" placeholder="Ex.: animada, de amiga, sem exagero. Falo &quot;amiga&quot; e &quot;olha só&quot;."></textarea></label>
+      <label class="field"><span>Para quem eu falo</span>
+        <textarea id="m-publico" rows="2" maxlength="300" placeholder="Ex.: mães de 25 a 40 anos que gostam de casa organizada e preço bom"></textarea></label>
+      <label class="field"><span>Nunca dizer (palavras e promessas)</span>
+        <textarea id="m-proibido" rows="2" maxlength="400" placeholder="Separe por vírgula. Ex.: milagre, cura, emagrece, garantido, últimas unidades"></textarea></label>
+      <label class="field"><span>Minha chamada para ação</span>
+        <input id="m-cta" maxlength="80" placeholder="Ex.: toca na sacolinha laranja e garante o seu"></label>
+      <p class="hint">Quando você salva, ela vira a chamada escolhida embaixo do roteiro.</p>
+      <label class="field"><span>Emojis que eu uso</span>
+        <input id="m-emojis" maxlength="40" placeholder="Ex.: 🧡✨🛍️"></label>
+      <label class="field"><span>Hashtags que sempre entram</span>
+        <input id="m-hashtags" maxlength="120" placeholder="Ex.: #achadinhosdathami #casa"></label>
+    </div>
+    <div class="card">
+      <h2>Textos de exemplo</h2>
+      <p class="hint">Cole 2 ou 3 legendas ou falas suas que deram certo. O roteirista copia o jeito, não o conteúdo.</p>
+      <textarea class="m-ex" rows="3" maxlength="600" placeholder="Exemplo 1"></textarea>
+      <textarea class="m-ex" rows="3" maxlength="600" placeholder="Exemplo 2" style="margin-top:8px"></textarea>
+      <textarea class="m-ex" rows="3" maxlength="600" placeholder="Exemplo 3" style="margin-top:8px"></textarea>
+    </div>
+    <button id="m-salvar" class="btn primary">Salvar meu perfil</button>
+    <div class="spacer"></div>
+  </section>
 </main>
 
 <div id="gen-bar" class="genbar" hidden><button id="generate" class="btn primary big">Gerar vídeo</button></div>
@@ -158,6 +190,7 @@
 <nav class="tabbar">
   <button data-go="create" class="on"><span>＋</span>Criar</button>
   <button data-go="videos"><span>▦</span>Meus vídeos</button>
+  <button data-go="perfil"><span>☺</span>Meu perfil</button>
 </nav>
 
 <div id="toast" class="toast"></div>

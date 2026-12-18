@@ -98,8 +98,10 @@ async function clipes(b) {
   if (!httpsOnly(b.imagem)) throw new Error('Falta a foto inicial aprovada');
   const img = await asDataUrl(b.imagem);
   const d = Math.min(10, Math.max(5, Number(b.duracao) || 8));
+  // refazer uma cena: offset/totalCenas dizem a posição dela no vídeo (abertura e fechamento mudam o prompt)
+  const off = Math.max(0, Number(b.offset) || 0), tot = Math.max(falas.length + off, Number(b.totalCenas) || 0);
   const out = await Promise.all(falas.map(async (fala, i) => {
-    const prompt = clipPrompt({ modelo: b.modelo, fala, d, primeiro: i === 0, ultimo: i === falas.length - 1 });
+    const prompt = clipPrompt({ modelo: b.modelo, fala, d, primeiro: off + i === 0, ultimo: off + i === tot - 1 });
     const j = await flow('POST', '/videos', { mode: 'i2v', model: 'omni-1.2', aspect: '9:16', duration: d, resolution: '720p', prompt, image_url: img });
     return { ...flowState(j), fala, creditos: j.creditos ?? null };
   }));
